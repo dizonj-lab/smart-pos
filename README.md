@@ -15,6 +15,7 @@ It is an offline web app (PWA). Data stays on the tablet in the browser (Indexed
 - **End-of-night stock count**: type what is left for every item at once; differences are shown and saved as counts.
 - **Daily menu**: each business day has its own menu. Add item brings over last night's dishes (one tap selects warm meals with leftovers) or picks from the catalog. The register only sells tonight's menu.
 - **Sales tonight**: business day runs 7 PM to 1 PM. Totals are shown by payment method.
+- **Cash drawer vs sales tonight** (on Sales tonight): cash sales + starting cash = what should be in the drawers, next to what was counted at close, with over/short, for every tablet's drawer. Before closing, type a quick count to check the drawer without saving it. Cash taken while no shift was open is listed so it never goes missing from the comparison.
 
 On first run the item catalog loads from Kusinaku's utak.io export (`src/data/utak-items.csv`, 500 items). Stock starts at zero because utak's morning counts are mostly negative: open a shift and enter real counts in Shift > End-of-night stock count (it doubles as the starting count). Settings > Reset prototype data reloads the catalog.
 

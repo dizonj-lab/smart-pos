@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, today, voidSale, type Sale } from '../db';
+import { cashCheck, db, today, voidSale, type Sale } from '../db';
 import { peso } from '../money';
 import { useToast } from '../ui';
 
@@ -44,6 +44,7 @@ export default function Sales() {
         <div className="glass" style={{ padding: 14 }}><div className="muted small">Transactions</div><div style={{ fontSize: 24, fontWeight: 700 }}>{ok.length}</div></div>
         {by.map((b) => <div key={b.k} className="glass" style={{ padding: 14 }}><div className="muted small">{NAMES[b.k]}</div><div style={{ fontSize: 20, fontWeight: 600 }}>{peso(b.n)}</div></div>)}
       </div>
+      {day && <CashCheckPanel day={day} />}
       <section className="glass scroll" style={{ padding: 12, flex: 1 }}>
         {!sales.length && <p className="muted" style={{ textAlign: 'center' }}>No sales yet tonight.</p>}
         {sales.length > 0 && (
@@ -103,4 +104,63 @@ export default function Sales() {
       )}
     </>
   );
+}
+
+const time = (t: number) => new Date(t).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+
+/** Cash in the drawers next to tonight's cash sales, for every tablet. */
+function CashCheckPanel({ day }: { day: string }) {
+  const c = useLiveQuery(() => cashCheck(day), [day]);
+  const [open, setOpen] = useState(false);
+  const [spot, setSpot] = useState(''); // a quick count of the cash in the drawer right now; not saved
+  if (!c) return null;
+  const spotC = spot.trim() === '' ? NaN : Math.round(Number(spot) * 100);
+  const spotDiff = isNaN(spotC) ? undefined : spotC - c.shouldHave;
+  const openCount = c.drawers.filter((d) => d.counted === undefined).length;
+  const tone = (v?: number) => (v === undefined ? undefined : v === 0 ? 'var(--ok)' : 'var(--warn)');
+  const ovs = (v: number) => (v === 0 ? 'Matches ✓' : `${v > 0 ? 'Over' : 'Short'} ${peso(Math.abs(v))}`);
+  return (
+    <section className="glass" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }} aria-label="Cash drawer compared with sales">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ fontSize: 20 }}>Cash drawer vs sales tonight</h2>
+        {c.drawers.length > 0 && <button className="btn ghost" style={{ height: 36 }} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'} each drawer ({c.drawers.length})</button>}
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 10 }}>
+        <Stat l="Cash sales tonight" v={peso(c.cashSales)} />
+        <Stat l="+ Starting cash (floats)" v={peso(c.floats)} />
+        <Stat l="= Should be in the drawers" v={peso(c.shouldHave)} bold />
+        {c.allClosed
+          ? <Stat l="Counted at close" v={peso(c.counted)} />
+          : <label style={{ padding: '10px 12px', borderRadius: 14, background: 'var(--tile)' }}><div className="muted small">Count the drawer now (₱){openCount ? ` · ${openCount} open` : ''}</div>
+              <input className="fld" inputMode="decimal" placeholder="Type the cash on hand" aria-label="Cash counted in the drawer now" style={{ height: 34, marginTop: 2, fontSize: 16, fontWeight: 600 }} value={spot} onChange={(e) => setSpot(e.target.value.replace(/[^\d.]/g, ''))} /></label>}
+        <Stat l={c.allClosed ? 'Difference' : 'Difference (quick check, not saved)'} v={c.variance !== undefined ? ovs(c.variance) : spotDiff !== undefined ? ovs(spotDiff) : c.drawers.length ? 'Type a count' : 'No shift yet'} color={tone(c.variance ?? spotDiff)} bold />
+      </div>
+      {c.outside.count > 0 && (
+        <p className="chip warn" style={{ margin: 0, padding: '8px 12px', fontSize: 13, borderRadius: 12 }}>
+          {peso(c.outside.amount)} cash from {c.outside.count} sale(s) (#{c.outside.nos.join(', #')}) was taken with no shift open, so it belongs to no drawer. It is included in "Should be in the drawers" above.
+        </p>
+      )}
+      {open && (
+        <table>
+          <thead><tr><th>Drawer</th><th className="num">Starting cash</th><th className="num">Cash sales</th><th className="num">Should have</th><th className="num">Counted</th><th className="num">Difference</th></tr></thead>
+          <tbody>
+            {c.drawers.map((d) => (
+              <tr key={d.shift.id}>
+                <td><strong>{d.mine ? 'This tablet' : 'Tablet ' + (d.shift.device ?? '').slice(0, 4).toUpperCase()}</strong><div className="muted small">Opened {time(d.shift.openedAt)}{d.shift.closedAt ? ` · closed ${time(d.shift.closedAt)}` : ' · open'}</div></td>
+                <td className="num">{peso(d.shift.float)}</td>
+                <td className="num">{peso(d.cashIn)}</td>
+                <td className="num" style={{ fontWeight: 600 }}>{peso(d.expected)}</td>
+                <td className="num">{d.counted === undefined ? <span className="muted">Not closed</span> : peso(d.counted)}</td>
+                <td className="num" style={{ fontWeight: 600, color: tone(d.variance) }}>{d.variance === undefined ? '—' : ovs(d.variance)}{d.shift.note ? <div className="muted small">{d.shift.note}</div> : null}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+function Stat({ l, v, bold, color }: { l: string; v: string; bold?: boolean; color?: string }) {
+  return <div style={{ padding: '10px 12px', borderRadius: 14, background: 'var(--tile)' }}><div className="muted small">{l}</div><div style={{ fontSize: 18, fontWeight: bold ? 700 : 600, color }}>{v}</div></div>;
 }

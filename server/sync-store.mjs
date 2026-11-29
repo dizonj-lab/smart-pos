@@ -1,9 +1,12 @@
 // Storage for the sync service: one SQLite file. Every record a tablet sends is kept as JSON,
 // keyed by outlet, table and uid. The newest edit wins (by updatedAt). Each write gets a new
 // sequence number, so a tablet can ask for "everything after N".
-import { DatabaseSync } from 'node:sqlite';
+import { createRequire } from 'node:module';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+
+// Loaded with require: Vite (used by the tests) does not know node:sqlite yet and fails on a static import.
+const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
 export const TABLES = ['settings', 'items', 'shifts', 'menus', 'sales', 'moves'];
 

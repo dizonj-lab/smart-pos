@@ -381,6 +381,63 @@ export async function closeShift(counted: number, note = '') {
   return { ...sum, variance: counted - sum.expected };
 }
 
+export interface DrawerLine {
+  shift: Shift;
+  mine: boolean; // this tablet's drawer
+  cashIn: number; // cash kept from tonight's sales in this drawer
+  expected: number; // float + cashIn
+  counted?: number; // only once the shift is closed
+  variance?: number; // counted - expected
+}
+export interface CashCheck {
+  day: string;
+  cashSales: number; // all cash taken tonight, from Sales tonight
+  inDrawers: number; // the part of it that belongs to a drawer (shift)
+  outside: { count: number; amount: number; nos: number[] }; // cash sales made with no shift open
+  drawers: DrawerLine[];
+  floats: number;
+  expected: number; // all drawers: floats + cash in drawers
+  shouldHave: number; // floats + every cash sale tonight (= expected + outside cash)
+  counted: number; // all closed drawers
+  allClosed: boolean;
+  variance?: number; // counted - shouldHave, once every drawer is closed
+}
+
+/**
+ * Compares the cash in the drawers with tonight's sales, for every tablet (shifts arrive by sync).
+ * Cash sales tonight = cash in drawers + cash taken while no shift was open, so the two always add up,
+ * and anything that does not belong to a drawer is listed instead of silently missing.
+ */
+export async function cashCheck(day: string): Promise<CashCheck> {
+  const sales = (await db.sales.where('day').equals(day).toArray()).filter((s) => s.status === 'ok');
+  const cashOf = (s: Sale) => s.payments.filter((p) => p.method === 'cash').reduce((a, p) => a + p.amount, 0);
+  const shiftIds = new Set<number>();
+  for (const s of sales) if (s.shiftId !== undefined) shiftIds.add(s.shiftId);
+  const shifts = (await db.shifts.toArray()).filter((x) => x.day === day || shiftIds.has(x.id!));
+  const known = new Set(shifts.map((x) => x.id!));
+  const drawers: DrawerLine[] = shifts
+    .sort((a, b) => a.openedAt - b.openedAt)
+    .map((shift) => {
+      const cashIn = sales.filter((s) => s.shiftId === shift.id).reduce((a, s) => a + cashOf(s), 0);
+      const expected = shift.float + cashIn;
+      const closed = shift.closedAt !== undefined && shift.counted !== undefined;
+      return { shift, mine: !shift.device || shift.device === DEVICE, cashIn, expected, counted: closed ? shift.counted : undefined, variance: closed ? shift.counted! - expected : undefined };
+    });
+  const loose = sales.filter((s) => cashOf(s) > 0 && (s.shiftId === undefined || !known.has(s.shiftId)));
+  const cashSales = sales.reduce((a, s) => a + cashOf(s), 0);
+  const allClosed = drawers.length > 0 && drawers.every((d) => d.counted !== undefined);
+  const expected = drawers.reduce((a, d) => a + d.expected, 0);
+  const counted = drawers.reduce((a, d) => a + (d.counted ?? 0), 0);
+  const outsideAmount = loose.reduce((a, s) => a + cashOf(s), 0);
+  const shouldHave = expected + outsideAmount;
+  return {
+    day, cashSales, inDrawers: drawers.reduce((a, d) => a + d.cashIn, 0),
+    outside: { count: loose.length, amount: outsideAmount, nos: loose.map((s) => s.no).sort((a, b) => a - b) },
+    drawers, floats: drawers.reduce((a, d) => a + d.shift.float, 0), expected, shouldHave, counted, allClosed,
+    variance: allClosed ? counted - shouldHave : undefined,
+  };
+}
+
 /** End-of-night count for many items at once. Returns the difference from what the system expected. */
 export async function countAll(counts: Record<number, number>, note = 'End-of-night count') {
   const out: { itemId: number; expected: number; counted: number; diff: number }[] = [];
