@@ -110,9 +110,13 @@ function LastShift({ s }: { s: { closedAt?: number; counted?: number; expected?:
 /** End-of-night count: type what is actually left for each tracked item. */
 function StockCount() {
   const toast = useToast();
-  const items = useItems().filter((i) => i.trackStock && i.active);
+  const all = useItems().filter((i) => i.trackStock && i.active);
   const stock = useStock();
   const [counts, setCounts] = useState<Record<number, string>>({});
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState('All');
+  const cats = ['All', ...new Set(all.map((i) => i.category))];
+  const items = all.filter((i) => (cat === 'All' || i.category === cat) && i.name.toLowerCase().includes(q.toLowerCase()));
   const filled = Object.entries(counts).filter(([, v]) => v !== '');
   const save = async () => {
     const payload: Record<number, number> = {};
@@ -128,7 +132,13 @@ function StockCount() {
     <section className="glass grow" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <h2 style={{ fontSize: 22 }}>End-of-night stock count</h2>
-        <span className="muted small">Leftover warm meals can be brought over to tomorrow's menu</span>
+        <span className="muted small">Also use this for the first starting count</span>
+      </div>
+      <div className="row">
+        <input className="fld grow" placeholder="Search items" aria-label="Search items to count" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select className="fld" style={{ width: 200 }} aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}>
+          {cats.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
       </div>
       <div className="scroll" style={{ flex: 1 }}>
         <table>

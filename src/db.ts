@@ -1,4 +1,6 @@
 import Dexie, { type Table } from 'dexie';
+import utakCsv from './data/utak-items.csv?raw';
+import { parseUtakItems } from './importUtak';
 import { businessDayOf, type DiscountKind, type Line, type Totals, type VatMode } from './money';
 
 export interface Item {
@@ -211,10 +213,24 @@ const SAMPLE: Omit<Item, 'id'>[] = [
 ];
 
 /** Loads sample items and starting counts on first run only. */
-export async function seedIfEmpty() {
+/**
+ * Loads the catalog on first run only.
+ * 'utak' (default): Kusinaku's utak.io item export. Stock starts at zero, because utak's morning
+ * counts are mostly negative; set real counts in Shift > End-of-night stock count or Inventory.
+ * 'sample': the small demo menu with counts and menus, used by the tests.
+ */
+export async function seedIfEmpty(source: 'utak' | 'sample' = 'utak') {
   if ((await db.items.count()) > 0) return;
-  const counts = [12, 10, 8, 10, 6, 0, 10, 0, 24, 30, 0];
   const day = await today();
+  if (source === 'utak') {
+    const { items } = parseUtakItems(utakCsv);
+    await db.transaction('rw', db.items, db.settings, async () => {
+      await db.settings.put(DEFAULT_SETTINGS);
+      await db.items.bulkAdd(items);
+    });
+    return;
+  }
+  const counts = [12, 10, 8, 10, 6, 0, 10, 0, 24, 30, 0];
   await db.transaction('rw', [db.items, db.moves, db.settings, db.menus], async () => {
     await db.settings.put(DEFAULT_SETTINGS);
     const ids: number[] = [];

@@ -57,9 +57,9 @@ label.f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; colo
 select.fld option { color: #111; }
 
 .scroll { overflow: auto; min-height: 0; }
-.grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); align-content: start; }
+.grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); grid-auto-rows: max-content; align-content: start; }
 .card { text-align: left; padding: 14px; border-radius: 18px; background: var(--tile); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-height: 108px; }
-.card .swatch { height: 36px; border-radius: 10px; }
+.card .swatch { height: 36px; flex: none; border-radius: 10px; }
 .card.out { opacity: .5; }
 
 table { width: 100%; border-collapse: separate; border-spacing: 0 6px; font-size: 14px; }

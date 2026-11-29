@@ -10,7 +10,7 @@ async function sell(name: string, qty: number, payments?: any[]) {
   return recordSale({ mode: 'Dine-in', lines, totals, discount: 'none', payments: payments ?? [{ method: 'cash', amount: totals.due, tendered: totals.due }] });
 }
 
-beforeEach(async () => { await resetAll(); await seedIfEmpty(); });
+beforeEach(async () => { await resetAll(); await seedIfEmpty('sample'); });
 
 describe('split payment', () => {
   it('accepts payments that add up to the amount due', async () => {
