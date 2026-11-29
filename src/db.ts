@@ -80,6 +80,7 @@ export interface Settings extends Synced {
   stubColors: string[];
   dayStartHour: number;
   dayCloseHour: number;
+  iqorEmail?: string; // where the daily report goes
 }
 
 export class PosDb extends Dexie {
