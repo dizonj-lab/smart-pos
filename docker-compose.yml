@@ -4,5 +4,5 @@ services:
     image: smart-pos:latest
     container_name: smart-pos
     ports:
-      - "0.0.0.0:${SMART_POS_PORT:-92}:80"  # all interfaces, so tablets on the Wi-Fi can connect
+      - "0.0.0.0:${SMART_POS_PORT:-8092}:80"  # all interfaces, so tablets on the Wi-Fi can connect
     restart: unless-stopped
