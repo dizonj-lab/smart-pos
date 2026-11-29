@@ -47,7 +47,7 @@ export default function Shift() {
 
   return (
     <>
-      <Head sub={`Shift open since ${new Date(shift.openedAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} · float ${peso(shift.float)}`} />
+      <Head sub={`Shift open since ${new Date(shift.openedAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}${shift.openedBy ? ` by ${shift.openedBy.name}` : ''} · float ${peso(shift.float)}`} />
       <div className="row" style={{ alignItems: 'stretch', gap: 14, flex: 1, minHeight: 0 }}>
         <section className="glass" style={{ width: 400, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 22 }}>Close the drawer</h2>
@@ -93,12 +93,13 @@ function Line({ l, r, muted, bold }: { l: string; r: string; muted?: boolean; bo
   return <div className={'row' + (muted ? ' muted' : '')} style={{ justifyContent: 'space-between', fontWeight: bold ? 700 : undefined, fontSize: bold ? 16 : undefined }}><span>{l}</span><span>{r}</span></div>;
 }
 
-function LastShift({ s }: { s: { closedAt?: number; counted?: number; expected?: number; note?: string } }) {
+function LastShift({ s }: { s: { closedAt?: number; counted?: number; expected?: number; note?: string; openedBy?: { name: string }; closedBy?: { name: string } } }) {
   const v = (s.counted ?? 0) - (s.expected ?? 0);
   return (
     <section className="glass" style={{ width: 360, padding: 18, display: 'flex', flexDirection: 'column', gap: 6 }}>
       <h2 style={{ fontSize: 20 }}>Last shift</h2>
       <Line l="Closed" r={new Date(s.closedAt!).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })} muted />
+      {(s.openedBy || s.closedBy) && <Line l="Opened / closed by" r={`${s.openedBy?.name ?? '—'} / ${s.closedBy?.name ?? '—'}`} muted />}
       <Line l="Expected cash" r={peso(s.expected ?? 0)} />
       <Line l="Counted" r={peso(s.counted ?? 0)} />
       <Line l={v === 0 ? 'Matched' : v > 0 ? 'Over' : 'Short'} r={v === 0 ? '✓' : peso(Math.abs(v))} bold />

@@ -18,6 +18,20 @@ It is an offline web app (PWA). Data stays on the tablet in the browser (Indexed
 
 On first run the item catalog loads from Kusinaku's utak.io export (`src/data/utak-items.csv`, 500 items). Stock starts at zero because utak's morning counts are mostly negative: open a shift and enter real counts in Shift > End-of-night stock count (it doubles as the starting count). Settings > Reset prototype data reloads the catalog.
 
+## Staff, roles and sign-in
+
+Everyone signs in with their own 4–6 digit PIN (stored only as a salted hash). On a brand-new outlet the first screen sets up the **owner**; the owner adds staff in Settings > Staff and roles. Staff sync to the outlet's other tablets.
+
+| Role | Can use |
+| --- | --- |
+| Owner | Everything, including staff and settings |
+| Supervisor | Register, menu, inventory, sales, report, shifts; approves voids |
+| Cashier | Register, sales tonight, own shift. Voids need a supervisor's PIN |
+| Kitchen | Daily menu and inventory |
+| iQOR auditor | Sales and the daily report, read only |
+
+Sales, voids (and who approved them) and shift open/close record who did them. The tablet locks after 10 minutes without a tap, or with Lock in the side bar. Five wrong PINs in a row lock sign-in for 30 seconds.
+
 ## Run it
 
 ```
@@ -31,7 +45,7 @@ The tablet must open the app over HTTPS (or localhost) for the camera and offlin
 
 ## Not in this build yet
 
-Multi-tablet sync, the GCash API, direct Bluetooth printing, and user logins.
+The GCash API and direct Bluetooth printing.
 
 ## Run it in Docker
 

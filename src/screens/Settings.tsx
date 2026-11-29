@@ -5,6 +5,9 @@ import { useSettings, useToast } from '../ui';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } from '../sync';
 import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
+import Staff from './Staff';
+import { can } from '../auth';
+import { getActor } from '../session';
 
 export default function SettingsScreen() {
   const s = useSettings();
@@ -17,7 +20,8 @@ export default function SettingsScreen() {
   return (
     <>
       <div className="head"><div className="grow"><div className="muted small">Applies to this outlet</div><h1 style={{ fontSize: 28 }}>Settings</h1></div></div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start' }}>
+      <div className="scroll" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start', flex: 1 }}>
+        {can(getActor()?.role, 'staff') && <Staff />}
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Outlet and tax</h2>
           <label className="f">Outlet name<input className="fld" value={s.outlet} onChange={(e) => save({ outlet: e.target.value })} /></label>

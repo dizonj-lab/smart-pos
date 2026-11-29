@@ -8,7 +8,7 @@ import { join } from 'node:path';
 // Loaded with require: Vite (used by the tests) does not know node:sqlite yet and fails on a static import.
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
 
-export const TABLES = ['settings', 'items', 'shifts', 'menus', 'sales', 'moves'];
+export const TABLES = ['settings', 'items', 'shifts', 'menus', 'sales', 'moves', 'users'];
 
 export function openStore(file = ':memory:') {
   const db = new DatabaseSync(file);

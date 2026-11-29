@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import utakCsv from './data/utak-items.csv?raw';
 import { parseUtakItems } from './importUtak';
+import { stamp, type Role } from './session';
 import { businessDayOf, type DiscountKind, type Line, type Totals, type VatMode } from './money';
 
 /** Fields every synced record carries. uid is the same on every tablet; updatedAt decides which edit wins. */
@@ -52,10 +53,28 @@ export interface Sale extends Synced {
   voidReason?: string;
   voidAt?: number;
   shiftId?: number;
+  by?: Who; // cashier who rang it up
+  voidBy?: Who;
+  voidApprovedBy?: Who; // supervisor whose PIN allowed the void, when the cashier could not void alone
+}
+
+/** A short record of a person, kept on what they did (sales, voids, shifts). */
+export interface Who { uid: string; name: string }
+
+export interface User extends Synced {
+  id?: number;
+  name: string;
+  role: Role;
+  pinHash: string; // sha256(salt + ':' + pin)
+  salt: string;
+  active: boolean;
+  createdAt: number;
 }
 
 export interface Shift extends Synced {
   id?: number;
+  openedBy?: Who;
+  closedBy?: Who;
   device?: string; // the tablet whose drawer this is
   day: string;
   openedAt: number;
@@ -91,6 +110,7 @@ export class PosDb extends Dexie {
   shifts!: Table<Shift, number>;
   menus!: Table<DayMenu, string>;
   meta!: Table<{ key: string; value: unknown }, string>;
+  users!: Table<User, number>;
   constructor(name = 'smart-pos') {
     super(name);
     this.version(1).stores({
@@ -130,6 +150,8 @@ export class PosDb extends Dexie {
           });
         }
       });
+    // v4: staff and roles. Synced, so a PIN set on one tablet works on all of them.
+    this.version(4).stores({ users: '++id, name, role, &uid, updatedAt' });
     for (const t of SYNCED) {
       const table = this.table(t);
       table.hook('creating', (_pk, obj: any, tx: any) => {
@@ -148,7 +170,7 @@ export class PosDb extends Dexie {
   }
 }
 
-export const SYNCED = ['settings', 'items', 'shifts', 'menus', 'sales', 'moves'] as const;
+export const SYNCED = ['settings', 'items', 'shifts', 'menus', 'sales', 'moves', 'users'] as const;
 export type SyncedTable = (typeof SYNCED)[number];
 
 const rid = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36));
@@ -239,7 +261,7 @@ export class StockError extends Error {
 }
 
 /** Saves a sale and takes the stock out in one step. Refuses if any tracked item would go below zero. */
-export async function recordSale(sale: Omit<Sale, 'id' | 'no' | 'at' | 'day' | 'status' | 'shiftId'>): Promise<Sale> {
+export async function recordSale(sale: Omit<Sale, 'id' | 'no' | 'at' | 'day' | 'status' | 'shiftId' | 'by'>): Promise<Sale> {
   const paid = sale.payments.reduce((a, p) => a + p.amount, 0);
   if (paid !== sale.totals.due) throw new Error(`Payments (${paid}) do not match the amount due (${sale.totals.due})`);
   const day = await today();
@@ -257,7 +279,7 @@ export async function recordSale(sale: Omit<Sale, 'id' | 'no' | 'at' | 'day' | '
     if (shortages.length) throw new StockError(shortages);
     const last = await db.sales.orderBy('no').last();
     const shift = await openShiftIn();
-    const full: Sale = { ...sale, status: 'ok', shiftId: shift?.id, no: (last?.no ?? 0) + 1, at: Date.now(), day };
+    const full: Sale = { ...sale, status: 'ok', shiftId: shift?.id, by: stamp(), no: (last?.no ?? 0) + 1, at: Date.now(), day };
     full.id = await db.sales.add(full);
     for (const [itemId, qty] of want) {
       const item = await db.items.get(itemId);
@@ -322,14 +344,14 @@ export async function seedIfEmpty(source: 'utak' | 'sample' = 'utak') {
 // ---- Voids ----
 
 /** Voids a sale (also used for refunds): stock goes back and the sale drops out of totals. */
-export async function voidSale(id: number, reason: string) {
+export async function voidSale(id: number, reason: string, approvedBy?: Who) {
   if (!reason.trim()) throw new Error('A reason is required');
   const day = await today();
   await db.transaction('rw', db.items, db.moves, db.sales, async () => {
     const s = await db.sales.get(id);
     if (!s) throw new Error('Sale not found');
     if (s.status === 'void') throw new Error(`Sale #${s.no} is already void`);
-    await db.sales.update(id, { status: 'void', voidReason: reason.trim(), voidAt: Date.now() });
+    await db.sales.update(id, { status: 'void', voidReason: reason.trim(), voidAt: Date.now(), voidBy: stamp(), voidApprovedBy: approvedBy });
     for (const l of s.lines) {
       const item = await db.items.get(l.itemId);
       if (item?.trackStock) await db.moves.add({ itemId: l.itemId, type: 'void', qty: l.qty, at: Date.now(), day, note: `Void #${s.no}: ${reason.trim()}` });
@@ -348,7 +370,7 @@ export const currentShift = () => openShiftIn();
 export async function openShift(float: number) {
   if (!Number.isInteger(float) || float < 0) throw new Error('Float must be zero or more');
   if (await currentShift()) throw new Error('A shift is already open');
-  return db.shifts.add({ day: await today(), openedAt: Date.now(), float });
+  return db.shifts.add({ day: await today(), openedAt: Date.now(), float, openedBy: stamp() });
 }
 
 export interface ShiftSummary {
@@ -378,7 +400,7 @@ export async function closeShift(counted: number, note = '') {
   const shift = await currentShift();
   if (!shift) throw new Error('No shift is open');
   const sum = await summarizeShift(shift);
-  await db.shifts.update(shift.id!, { closedAt: Date.now(), counted, expected: sum.expected, note });
+  await db.shifts.update(shift.id!, { closedAt: Date.now(), counted, expected: sum.expected, note, closedBy: stamp() });
   return { ...sum, variance: counted - sum.expected };
 }
 
