@@ -1,32 +1,51 @@
-/* Smoked glass, matching the approved mockups. Only transform and opacity animate. */
+/*
+ * Aura Glass theme, adapted for the web from the Aura Glass GNOME theme
+ * (https://github.com/DevWebeloper/aura-glass, MIT License, see THIRD_PARTY_NOTICES.md).
+ * Values ported from its tokens and GTK4 sheets: dark smoked surfaces rgba(22,23,27,a) with a
+ * hairline rgba(255,255,255,.08) border, large surface radii (30 window, 26 menu, 20 card/dialog),
+ * pill buttons filled white at .10 / .16 hover / .22 pressed, fields at .07 with radius 10 and an
+ * accent focus ring (border at .9, 2px halo at .30), and the primary action filled with the accent.
+ * Tablet budget: only the large panels blur (the theme's own finding is that blur is the costly
+ * part); tiles, rows and fields are flat translucent fills. Only transform and opacity animate.
+ */
 :root {
-  --bg: #2E2620; --g1: rgba(214,186,150,.55); --g2: rgba(120,96,74,.6); --g3: rgba(150,108,70,.55); --g4: rgba(90,110,150,.35);
-  --p1: 92,80,70; --p2: 48,40,34; --ink: #F5F1EC; --mut: rgba(245,241,236,.66); --line: rgba(255,255,255,.16);
-  --tile: rgba(255,255,255,.08); --tile2: rgba(255,255,255,.14);
-  --a: #5B7FE0; --a2: #9DB4FF; --chipbg: rgba(120,150,230,.22); --chip: #C9D6FF;
-  --ok: #86E3AE; --warn: #F7C886; --bad: #F6A9A9; --blur: 24px;
+  --bg: #0E1016;
+  --ink: #FFFFFF; --mut: rgba(255,255,255,.62); --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.14);
+  --surface: rgba(22,23,27,.72); --surface-solid: rgba(22,23,27,.96);
+  --tile: rgba(255,255,255,.07); --tile2: rgba(255,255,255,.10); --hover: rgba(255,255,255,.16); --press: rgba(255,255,255,.22);
+  --a: #3584E4; --a-rgb: 53,132,228; --a2: #8DBBF5; --chipbg: rgba(53,132,228,.22); --chip: #CFE2FB;
+  --ok: #8FF0A4; --warn: #F8E45C; --bad: #FF7B63;
+  --r-window: 30px; --r-menu: 26px; --r-card: 20px; --r-field: 10px;
+  --blur: 30px;
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body {
-  font-family: Inter, system-ui, sans-serif; color: var(--ink); background-color: var(--bg);
-  background-image: radial-gradient(ellipse at 18% 8%, var(--g1), transparent 45%), radial-gradient(ellipse at 70% 0%, var(--g2), transparent 50%),
-    radial-gradient(ellipse at 50% 100%, var(--g3), transparent 55%), radial-gradient(ellipse at 95% 60%, var(--g4), transparent 45%);
+  font-family: Inter, "Adwaita Sans", Cantarell, system-ui, sans-serif; color: var(--ink); background-color: var(--bg);
+  /* Stands in for the wallpaper the glass blurs: cool blue on the left, warm crimson on the right. */
+  background-image:
+    radial-gradient(ellipse at 8% 20%, rgba(38,110,190,.75), transparent 50%),
+    radial-gradient(ellipse at 30% 95%, rgba(20,70,140,.6), transparent 55%),
+    radial-gradient(ellipse at 92% 15%, rgba(200,40,60,.7), transparent 50%),
+    radial-gradient(ellipse at 75% 90%, rgba(150,20,45,.6), transparent 55%);
   background-attachment: fixed; -webkit-tap-highlight-color: transparent; overscroll-behavior: none;
 }
-h1, h2, h3 { font-family: Fraunces, Georgia, serif; font-weight: 500; letter-spacing: -.01em; margin: 0; }
+h1, h2, h3 { font-weight: 700; letter-spacing: -.015em; margin: 0; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; transition: transform .15s ease; }
 button:active:not(:disabled) { transform: scale(.97); }
-button:disabled { opacity: .45; cursor: not-allowed; }
-:focus-visible { outline: 2px solid var(--a2); outline-offset: 2px; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+:focus-visible { outline: 2px solid rgba(var(--a-rgb), .9); outline-offset: 2px; }
 
 .glass {
-  background: linear-gradient(150deg, rgba(var(--p1), .55), rgba(var(--p2), .42));
-  border: 1px solid rgba(255,255,255,.14); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 20px 50px rgba(0,0,0,.28);
-  -webkit-backdrop-filter: blur(var(--blur)) saturate(140%); backdrop-filter: blur(var(--blur)) saturate(140%);
-  border-radius: 22px; animation: rise .5s cubic-bezier(.2,.8,.2,1) both;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 18px 48px rgba(0,0,0,.35);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(150%); backdrop-filter: blur(var(--blur)) saturate(150%);
+  animation: rise .5s cubic-bezier(.2,.8,.2,1) both;
 }
+/* No blur support, or the user asked for less transparency: solid surfaces, same layout. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .glass { background: var(--surface-solid); } }
+@media (prefers-reduced-transparency: reduce) { .glass { background: var(--surface-solid); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .muted { color: var(--mut); }
 .small { font-size: 12px; }
 .row { display: flex; align-items: center; gap: 8px; }
@@ -34,43 +53,54 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 .shell { display: flex; gap: 14px; height: 100%; padding: 14px; padding-left: max(14px, env(safe-area-inset-left)); }
 .rail { width: 88px; padding: 10px 6px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
-.rail .logo { width: 44px; height: 44px; border-radius: 50%; background: #111; color: #fff; display: grid; place-items: center; font-family: Fraunces, serif; font-size: 20px; margin: 4px auto 10px; border: 1px solid rgba(255,255,255,.3); }
-.nav { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; border-radius: 14px; background: transparent; color: var(--mut); font-size: 11px; font-weight: 600; min-height: 56px; }
-.nav.on { background: var(--tile2); color: var(--ink); }
+.rail { border-radius: var(--r-window); }
+.rail .logo { width: 44px; height: 44px; border-radius: 50%; background: var(--a); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 20px; margin: 4px auto 10px; }
+.nav { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; border-radius: 18px; background: transparent; color: var(--mut); font-size: 11px; font-weight: 600; min-height: 56px; }
+.nav:hover { background: var(--tile); }
+.nav.on { background: var(--hover); color: var(--ink); }
 .main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .head { display: flex; align-items: center; gap: 10px; }
 
-.btn { height: 48px; padding: 0 16px; border-radius: 14px; background: var(--tile2); border: 1px solid var(--line); font-weight: 600; font-size: 15px; }
-.btn.primary { background: var(--a); border-color: var(--a); color: #fff; }
+/* Buttons are pills, as in Aura Glass. */
+.btn { height: 48px; padding: 0 20px; border-radius: 9999px; background: var(--tile2); border: 1px solid transparent; font-weight: 600; font-size: 15px; }
+.btn:hover { background: var(--hover); }
+.btn:active { background: var(--press); }
+.btn.primary { background: var(--a); color: #fff; }
+.btn.primary:hover { background: #4A93EA; }
 .btn.big { height: 56px; font-size: 17px; }
 .btn.ghost { background: transparent; }
-.pill { flex-shrink: 0; white-space: nowrap; height: 40px; padding: 0 14px; border-radius: 999px; background: var(--tile); border: 1px solid var(--line); font-weight: 600; font-size: 13px; }
-.pill.on { background: var(--a); border-color: var(--a); color: #fff; }
+.btn.ghost:hover { background: var(--tile); }
+.pill { flex-shrink: 0; white-space: nowrap; height: 40px; padding: 0 16px; border-radius: 9999px; background: var(--tile2); border: 1px solid transparent; font-weight: 600; font-size: 13px; }
+.pill:hover { background: var(--hover); }
+.pill.on { background: var(--a); color: #fff; }
 .chip { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--chipbg); color: var(--chip); }
-.chip.warn { background: rgba(245,158,11,.22); color: var(--warn); }
-.chip.bad { background: rgba(220,60,60,.22); color: var(--bad); }
-.chip.ok { background: rgba(21,128,61,.26); color: var(--ok); }
+.chip.warn { background: rgba(248,228,92,.16); color: var(--warn); }
+.chip.bad { background: rgba(255,123,99,.18); color: var(--bad); }
+.chip.ok { background: rgba(143,240,164,.16); color: var(--ok); }
 
-.fld { height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--tile); padding: 0 12px; font-size: 16px; width: 100%; }
+.fld { height: 48px; border-radius: var(--r-field); border: 1px solid transparent; background: var(--tile); padding: 0 12px; font-size: 16px; width: 100%; caret-color: var(--a); }
+.fld:hover { background: var(--tile2); }
+.fld:focus { outline: none; background: var(--tile2); border-color: rgba(var(--a-rgb), .9); box-shadow: 0 0 0 2px rgba(var(--a-rgb), .30); }
 .fld::placeholder { color: var(--mut); }
 label.f { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--mut); }
 select.fld option { color: #111; }
 
 .scroll { overflow: auto; min-height: 0; }
 .grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); align-content: start; }
-.card { text-align: left; padding: 14px; border-radius: 18px; background: var(--tile); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-height: 108px; }
-.card .swatch { height: 36px; border-radius: 10px; }
+.card { text-align: left; padding: 14px; border-radius: var(--r-card); background: var(--tile); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-height: 108px; }
+.card:hover { background: var(--tile2); }
+.card .swatch { height: 36px; border-radius: 12px; }
 .card.out { opacity: .5; }
 
 table { width: 100%; border-collapse: separate; border-spacing: 0 6px; font-size: 14px; }
 th { text-align: left; font-size: 12px; color: var(--mut); font-weight: 600; padding: 0 10px; }
 td { background: var(--tile); padding: 10px; }
-td:first-child { border-radius: 12px 0 0 12px; } td:last-child { border-radius: 0 12px 12px 0; }
+td:first-child { border-radius: 14px 0 0 14px; } td:last-child { border-radius: 0 14px 14px 0; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 
-.overlay { position: fixed; inset: 0; background: rgba(10,8,6,.55); display: grid; place-items: center; z-index: 10; animation: fade .2s ease both; padding: 16px; }
-.sheet { width: min(960px, 100%); max-height: calc(100vh - 32px); display: flex; gap: 14px; padding: 18px; overflow: auto; }
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 12px 18px; border-radius: 14px; background: rgba(30,24,20,.92); border: 1px solid var(--line); z-index: 20; animation: rise .3s ease both; max-width: 90vw; }
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: grid; place-items: center; z-index: 10; animation: fade .2s ease both; padding: 16px; }
+.sheet { width: min(960px, 100%); max-height: calc(100vh - 32px); display: flex; gap: 14px; padding: 18px; overflow: auto; border-radius: var(--r-menu); }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 12px 20px; border-radius: 20px; background: var(--surface-solid); border: 1px solid var(--line); z-index: 20; animation: rise .3s ease both; max-width: 90vw; }
 .toast.bad { border-color: var(--bad); color: var(--bad); }
 
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
