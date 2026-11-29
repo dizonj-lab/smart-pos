@@ -27,6 +27,7 @@ export interface StockMove extends Synced {
   at: number; // epoch ms
   day: string; // business day
   note?: string;
+  by?: string;
 }
 
 export type PayMethod = 'cash' | 'gcash_qr' | 'gcash_tap' | 'stub';
@@ -52,11 +53,15 @@ export interface Sale extends Synced {
   voidReason?: string;
   voidAt?: number;
   shiftId?: number;
+  by?: string; // who rang it up
+  voidBy?: string; // supervisor who approved the void
 }
 
 export interface Shift extends Synced {
   id?: number;
   device?: string; // the tablet whose drawer this is
+  openedBy?: string;
+  closedBy?: string;
   day: string;
   openedAt: number;
   float: number; // starting cash in the drawer
@@ -72,6 +77,15 @@ export interface DayMenu extends Synced {
   carried: Record<number, number>; // itemId -> portions carried from the day before
 }
 
+export type Role = 'supervisor' | 'cashier' | 'kitchen' | 'auditor';
+export interface User extends Synced {
+  id?: number;
+  name: string;
+  role: Role;
+  pinHash: string; // SHA-256 of uid + PIN, never the PIN itself
+  active: boolean;
+}
+
 export interface Settings extends Synced {
   key: 'main';
   outlet: string;
@@ -81,6 +95,7 @@ export interface Settings extends Synced {
   dayStartHour: number;
   dayCloseHour: number;
   iqorEmail?: string; // where the daily report goes
+  lockMinutes?: number; // lock the tablet after this many idle minutes
 }
 
 export class PosDb extends Dexie {
@@ -91,6 +106,7 @@ export class PosDb extends Dexie {
   shifts!: Table<Shift, number>;
   menus!: Table<DayMenu, string>;
   meta!: Table<{ key: string; value: unknown }, string>;
+  users!: Table<User, number>;
   constructor(name = 'smart-pos') {
     super(name);
     this.version(1).stores({
@@ -122,7 +138,7 @@ export class PosDb extends Dexie {
       })
       .upgrade(async (tx) => {
         const now = 1; // older than any real edit, so whatever the server already holds wins
-        for (const t of SYNCED) {
+        for (const t of ['settings', 'items', 'shifts', 'menus', 'sales', 'moves'] as const) {
           await tx.table(t).toCollection().modify((r: any) => {
             r.uid = r.uid ?? uidFor(t, r);
             r.updatedAt = r.updatedAt ?? now;
@@ -130,6 +146,8 @@ export class PosDb extends Dexie {
           });
         }
       });
+    // v4: users with PINs and roles.
+    this.version(4).stores({ users: '++id, &uid, updatedAt, name' });
     for (const t of SYNCED) {
       const table = this.table(t);
       table.hook('creating', (_pk, obj: any, tx: any) => {
@@ -138,6 +156,11 @@ export class PosDb extends Dexie {
         // ("older than any real edit"), so a fresh tablet never overwrites the outlet's catalog with defaults.
         if (obj.updatedAt === undefined) obj.updatedAt = Date.now();
         if (t === 'shifts' && !obj.device) obj.device = DEVICE;
+        // Who did it: whoever is signed in on this tablet.
+        if (!isRemote(tx) && actor) {
+          if ((t === 'sales' || t === 'moves') && obj.by === undefined) obj.by = actor.name;
+          if (t === 'shifts' && obj.openedBy === undefined) obj.openedBy = actor.name;
+        }
       });
       table.hook('updating', (mods: any, _pk, old: any, tx: any) => {
         if (isRemote(tx)) return undefined;
@@ -148,7 +171,7 @@ export class PosDb extends Dexie {
   }
 }
 
-export const SYNCED = ['settings', 'items', 'shifts', 'menus', 'sales', 'moves'] as const;
+export const SYNCED = ['settings', 'users', 'items', 'shifts', 'menus', 'sales', 'moves'] as const;
 export type SyncedTable = (typeof SYNCED)[number];
 
 const rid = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36));
@@ -169,6 +192,11 @@ function uidFor(t: SyncedTable, r: any): string {
   if (t === 'items') return 'item:' + r.name;
   return rid();
 }
+
+/** The person signed in on this tablet, stamped on sales, stock moves and shifts. */
+let actor: { name: string; role: Role } | null = null;
+export const setActor = (u: { name: string; role: Role } | null) => { actor = u ? { name: u.name, role: u.role } : null; };
+export const getActor = () => actor;
 
 /** Pulled records are written in a transaction marked remote, so they keep the other tablet's updatedAt. */
 const REMOTE = Symbol('remote');
@@ -322,14 +350,14 @@ export async function seedIfEmpty(source: 'utak' | 'sample' = 'utak') {
 // ---- Voids ----
 
 /** Voids a sale (also used for refunds): stock goes back and the sale drops out of totals. */
-export async function voidSale(id: number, reason: string) {
+export async function voidSale(id: number, reason: string, approvedBy?: string) {
   if (!reason.trim()) throw new Error('A reason is required');
   const day = await today();
   await db.transaction('rw', db.items, db.moves, db.sales, async () => {
     const s = await db.sales.get(id);
     if (!s) throw new Error('Sale not found');
     if (s.status === 'void') throw new Error(`Sale #${s.no} is already void`);
-    await db.sales.update(id, { status: 'void', voidReason: reason.trim(), voidAt: Date.now() });
+    await db.sales.update(id, { status: 'void', voidReason: reason.trim(), voidAt: Date.now(), voidBy: approvedBy ?? actor?.name });
     for (const l of s.lines) {
       const item = await db.items.get(l.itemId);
       if (item?.trackStock) await db.moves.add({ itemId: l.itemId, type: 'void', qty: l.qty, at: Date.now(), day, note: `Void #${s.no}: ${reason.trim()}` });
@@ -378,7 +406,7 @@ export async function closeShift(counted: number, note = '') {
   const shift = await currentShift();
   if (!shift) throw new Error('No shift is open');
   const sum = await summarizeShift(shift);
-  await db.shifts.update(shift.id!, { closedAt: Date.now(), counted, expected: sum.expected, note });
+  await db.shifts.update(shift.id!, { closedAt: Date.now(), counted, expected: sum.expected, note, closedBy: actor?.name });
   return { ...sum, variance: counted - sum.expected };
 }
 

@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import type { Tab } from '../App';
 import { currentShift, getMenu, today } from '../db';
 import { computeTotals, peso, type Line } from '../money';
-import { swatch, useItems, useSettings, useStock, useToast } from '../ui';
+import { swatch, useItems, useSettings, useStock, useToast, useUser } from '../ui';
 import Payment from './Payment';
 
 export default function Register({ go }: { go: (t: Tab) => void }) {
@@ -15,6 +15,7 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
   const items = useItems().filter((i) => i.active && (!menu || menu.itemIds.includes(i.id!)));
   const stock = useStock();
   const settings = useSettings();
+  const user = useUser();
   const toast = useToast();
   const [cat, setCat] = useState('All');
   const [q, setQ] = useState('');
@@ -45,7 +46,7 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
       <section className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 12, minHeight: 0 }}>
         <div className="head">
           <div className="grow">
-            <div className="muted small">{settings.outlet} · Cashier</div>
+            <div className="muted small">{settings.outlet} · {user?.name ?? "Cashier"}</div>
             <h1 style={{ fontSize: 28 }}>New order</h1>
           </div>
           <input className="fld" style={{ width: 280 }} placeholder="Search menu" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search menu" />

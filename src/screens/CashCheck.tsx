@@ -19,7 +19,7 @@ export default function CashCheckPanel({ c }: { c: CashCheck }) {
           <tbody>
             {c.drawers.map((d) => (
               <tr key={d.label + d.openedAt}>
-                <td><strong>{d.label}</strong><div className="muted small">{t(d.openedAt)} to {d.closedAt ? t(d.closedAt) : 'now'}</div></td>
+                <td><strong>{d.label}</strong><div className="muted small">{t(d.openedAt)} to {d.closedAt ? t(d.closedAt) : 'now'}{d.openedBy ? ` · ${d.openedBy}` : ''}{d.closedBy && d.closedBy !== d.openedBy ? `, closed by ${d.closedBy}` : ''}</div></td>
                 <td className="num">{peso(d.float)}</td>
                 <td className="num">{peso(d.cashSales)}</td>
                 <td className="num" style={{ fontWeight: 700 }}>{peso(d.expected)}</td>

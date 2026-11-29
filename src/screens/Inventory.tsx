@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, recordWaste, setCount, stockIn, type Item, type StockMove } from '../db';
 import { peso } from '../money';
-import { toCentavos, useItems, useStock, useToast } from '../ui';
+import { toCentavos, useItems, useStock, useToast, useUser } from '../ui';
+import { can } from '../auth';
 
 type View = 'stock' | 'items';
 
 export default function Inventory() {
   const [view, setView] = useState<View>('stock');
+  const user = useUser();
+  const views = ([['stock', 'Stock on hand'], ['items', 'Items and prices']] as const).filter(([k]) => k === 'stock' || can(user, 'editItems'));
   return (
     <>
       <div className="head">
@@ -16,17 +19,17 @@ export default function Inventory() {
           <h1 style={{ fontSize: 28 }}>Inventory</h1>
         </div>
         <div className="row" role="tablist" style={{ background: 'var(--tile)', borderRadius: 14, padding: 4 }}>
-          {([['stock', 'Stock on hand'], ['items', 'Items and prices']] as const).map(([k, l]) => (
+          {views.map(([k, l]) => (
             <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)} style={{ height: 40, padding: '0 14px', borderRadius: 10, fontWeight: 600, background: view === k ? 'var(--tile2)' : 'transparent' }}>{l}</button>
           ))}
         </div>
       </div>
-      {view === 'stock' ? <Stock /> : <Items />}
+      {view === 'items' && can(user, 'editItems') ? <Items /> : <Stock readOnly={!can(user, 'stock')} />}
     </>
   );
 }
 
-function Stock() {
+function Stock({ readOnly }: { readOnly: boolean }) {
   const [q, setQ] = useState('');
   const items = useItems().filter((i) => i.trackStock && i.active && (i.name + ' ' + i.category).toLowerCase().includes(q.toLowerCase()));
   const stock = useStock();
@@ -83,6 +86,7 @@ function Stock() {
           <div className="muted small">Selected</div>
           <h2 style={{ fontSize: 22 }}>{item.name}</h2>
           <div style={{ fontSize: 15 }}>On hand now: <strong>{stock.get(item.id!) ?? 0} {item.unit}</strong></div>
+          {!readOnly && <>
           <div className="row" role="group" aria-label="Stock action" style={{ background: 'var(--tile)', borderRadius: 14, padding: 4 }}>
             {([['count', 'Count'], ['in', 'Stock in'], ['waste', 'Waste']] as const).map(([k, l]) => (
               <button key={k} className="grow" aria-pressed={action === k} onClick={() => setAction(k)} style={{ height: 40, borderRadius: 10, fontWeight: 600, background: action === k ? 'var(--tile2)' : 'transparent' }}>{l}</button>
@@ -91,11 +95,12 @@ function Stock() {
           <label className="f">{label}<input className="fld" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} /></label>
           <label className="f">Note (optional)<input className="fld" value={note} placeholder={action === 'count' ? 'Starting count' : action === 'in' ? 'e.g. cooked batch, delivery' : 'e.g. spoiled, refresh rule'} onChange={(e) => setNote(e.target.value)} /></label>
           <button className="btn primary" disabled={qty === ''} onClick={save}>Save</button>
+          </>}
           <div className="muted small" style={{ marginTop: 6 }}>History</div>
           <div className="scroll" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 4 }}>
             {history.slice(0, 30).map((m) => (
               <div key={m.id} className="row small" style={{ justifyContent: 'space-between', background: 'var(--tile)', borderRadius: 10, padding: '6px 10px' }}>
-                <span>{typeName[m.type]}{m.note ? ` · ${m.note}` : ''}<br /><span className="muted">{new Date(m.at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })}</span></span>
+                <span>{typeName[m.type]}{m.note ? ` · ${m.note}` : ''}<br /><span className="muted">{new Date(m.at).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })}{m.by ? ` · ${m.by}` : ''}</span></span>
                 <strong style={{ color: m.qty < 0 ? 'var(--bad)' : 'var(--ok)' }}>{m.qty > 0 ? '+' : ''}{m.qty}</strong>
               </div>
             ))}
