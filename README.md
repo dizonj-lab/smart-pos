@@ -44,9 +44,30 @@ Open `http://<this computer's address>:8092` on the tablet. The build stops if a
 
 The port defaults to 8092. To use another one: `SMART_POS_PORT=8090 docker compose up -d --build` (or put `SMART_POS_PORT=8090` in a `.env` file next to `docker-compose.yml`).
 
-Note: tablets only allow the camera (for ID photos) and offline mode on HTTPS or localhost.
-Over plain `http://` on the Wi-Fi, the app works but the ID photo button may not open the camera.
-Put it behind HTTPS (for example a reverse proxy with a certificate) for the full prototype.
+## HTTPS (camera and offline mode)
+
+Tablets only allow the camera (Senior/PWD ID photos) and offline mode over HTTPS. A third container,
+**smart-pos-https** (Caddy), serves the app over HTTPS with its own small certificate authority.
+
+1. On Buddy's, put this computer's Wi-Fi address in a `.env` file next to `docker-compose.yml`, then start:
+   ```
+   echo "SMART_POS_HOST=192.168.1.93" >> .env
+   docker compose up -d --build
+   ```
+2. On each tablet, open `http://192.168.1.93:8094` and follow the steps there: download the certificate,
+   trust it in Settings (Android: install as CA certificate; iPad: install the profile, then switch it on
+   in Settings > General > About > Certificate Trust Settings).
+3. Open the app at `https://192.168.1.93:8093`.
+
+Ports: `SMART_POS_HTTPS_PORT` (default 8093) and `SMART_POS_CERT_PORT` (default 8094) can be changed in `.env`.
+Plain `http://…:8092` keeps working.
+
+The certificate authority is kept in `./data/caddy`, so rebuilding does not make the tablets trust it again.
+Deleting that folder creates a new one, and every tablet then has to download and trust the new certificate.
+If Buddy's gets a different Wi-Fi address, update `SMART_POS_HOST` and run `docker compose up -d`.
+
+Each address is its own app as far as the browser is concerned: switching a tablet from `http://…:8092` to
+`https://…:8093` starts with empty data on that tablet. Sync brings it back (Settings > Backup and sync, same outlet code).
 
 ## Look
 
@@ -54,9 +75,10 @@ Settings > Look switches between **Aura Glass** (default) and the original **Smo
 
 ## Backup and sync
 
-`docker compose up -d --build` now starts two containers:
+`docker compose up -d --build` now starts three containers:
 
 - **smart-pos**: the app, on port 8092.
+- **smart-pos-https**: the same app over HTTPS on port 8093 (see HTTPS above).
 - **smart-pos-sync**: the sync service (`server/`). It is a small Node service with no dependencies, and it uses Node's built-in SQLite. The app reaches it through nginx at `/api`, so it needs no port of its own.
 
 Each tablet keeps working offline. Every 20 seconds, and as soon as the Wi-Fi comes back, it sends its changes and receives the other tablets' changes for the same **outlet code** (Settings > Backup and sync). Records match across tablets by a shared id. When two tablets change the same record, the newer edit wins. Each tablet only sees its own open shift and cash drawer.
