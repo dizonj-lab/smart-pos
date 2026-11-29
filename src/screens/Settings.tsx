@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { db, resetAll, seedIfEmpty } from '../db';
 import type { VatMode } from '../money';
 import { useSettings, useToast } from '../ui';
+import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
 
 export default function SettingsScreen() {
   const s = useSettings();
   const toast = useToast();
   const [confirm, setConfirm] = useState(false);
+  const [theme, setTheme] = useState(loadTheme);
+  const setLook = (patch: Partial<typeof theme>) => { const t = { ...theme, ...patch }; setTheme(t); applyTheme(t); };
   const save = (patch: Partial<typeof s>) => db.settings.put({ ...s, ...patch });
 
   return (
@@ -31,6 +34,24 @@ export default function SettingsScreen() {
           <p className="muted small" style={{ margin: 0 }}>Everything is stored on this tablet only and works offline. Resetting deletes all sales, stock and menus, and reloads the item catalog from the utak export (stock starts at zero).</p>
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
             : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload the utak catalog</button></div>}
+        </section>
+        <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, gridColumn: '1 / -1' }}>
+          <h2 style={{ fontSize: 20 }}>Look</h2>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {([['aura', 'Aura Glass'], ['smoked', 'Smoked glass']] as [Look, string][]).map(([k, l]) => (
+              <button key={k} className={'pill' + (theme.look === k ? ' on' : '')} aria-pressed={theme.look === k} onClick={() => setLook({ look: k })}>{l}</button>
+            ))}
+          </div>
+          {theme.look === 'aura' && <>
+            <span className="muted small">Accent color</span>
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              {Object.entries(ACCENTS).map(([name, hex]) => (
+                <button key={name} aria-label={name} aria-pressed={theme.accent === name} title={name} onClick={() => setLook({ accent: name })}
+                  style={{ width: 40, height: 40, borderRadius: 9999, background: hex, boxShadow: theme.accent === name ? '0 0 0 3px var(--bg), 0 0 0 5px #fff' : 'none' }} />
+              ))}
+            </div>
+          </>}
+          <p className="muted small" style={{ margin: 0 }}>Aura Glass is based on the open-source Aura Glass desktop theme. The look is saved on this tablet only.</p>
         </section>
       </div>
     </>

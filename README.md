@@ -47,3 +47,7 @@ The port defaults to 8092. To use another one: `SMART_POS_PORT=8090 docker compo
 Note: tablets only allow the camera (for ID photos) and offline mode on HTTPS or localhost.
 Over plain `http://` on the Wi-Fi, the app works but the ID photo button may not open the camera.
 Put it behind HTTPS (for example a reverse proxy with a certificate) for the full prototype.
+
+## Look
+
+Settings > Look switches between **Aura Glass** (default) and the original **Smoked glass**, and picks one of nine accent colors. Aura Glass is ported from the [Aura Glass](https://github.com/DevWebeloper/aura-glass) GNOME theme (MIT): its radii, white hairlines, hover steps and accents, rebuilt as web CSS in `src/styles.css` and `src/theme.ts`. The choice is saved per tablet.

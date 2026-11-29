@@ -86,3 +86,55 @@ td:first-child { border-radius: 12px 0 0 12px; } td:last-child { border-radius: 
   #receipt { display: block; width: 72mm; margin: 0 4mm; font: 12px/1.35 ui-monospace, monospace; color: #000; }
   #receipt .c { text-align: center; } #receipt .r { display: flex; justify-content: space-between; } #receipt hr { border: 0; border-top: 1px dashed #000; }
 }
+
+/* ---------- Aura Glass look ----------
+ * Ported from the Aura Glass GNOME theme (github.com/DevWebeloper/aura-glass, MIT):
+ * graphite glass over a vivid wallpaper, 1px white hairlines (8-12 %), panels at
+ * the theme's 26-30 px radius, pill buttons, fields at 10 px, the white fill steps
+ * 7/10/16/22 % for rest/tile/hover/pressed, text at 90/70 % white, and the
+ * accent (one of GNOME's nine) filling active toggles. Set in Settings > Look.
+ */
+:root[data-look="aura"] {
+  --bg: #0e0f13; --ink: rgba(255,255,255,.92); --mut: rgba(255,255,255,.7); --line: rgba(255,255,255,.10);
+  --tile: rgba(255,255,255,.07); --tile2: rgba(255,255,255,.10);
+  --a2: color-mix(in srgb, var(--a) 45%, #fff); --chipbg: color-mix(in srgb, var(--a) 26%, transparent); --chip: color-mix(in srgb, var(--a) 35%, #fff);
+  --blur: 30px;
+}
+[data-look="aura"] body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 60% 55% at 12% 18%, color-mix(in srgb, var(--a) 70%, transparent), transparent 70%),
+    radial-gradient(ellipse 55% 60% at 88% 10%, color-mix(in srgb, var(--a) 40%, #8a2be2 25%), transparent 70%),
+    radial-gradient(ellipse 70% 55% at 70% 95%, color-mix(in srgb, var(--a) 55%, #e62d42 20%), transparent 70%),
+    radial-gradient(ellipse 50% 50% at 20% 100%, rgba(33,144,164,.45), transparent 70%);
+}
+[data-look="aura"] h1, [data-look="aura"] h2, [data-look="aura"] h3 { font-family: Inter, system-ui, sans-serif; font-weight: 700; letter-spacing: -.02em; }
+[data-look="aura"] .glass {
+  background: rgba(22,23,27,.52); border: 1px solid rgba(255,255,255,.12); border-radius: 26px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 18px 48px rgba(0,0,0,.35);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(180%); backdrop-filter: blur(var(--blur)) saturate(180%);
+}
+[data-look="aura"] .rail { border-radius: 30px; }
+[data-look="aura"] .nav { border-radius: 9999px; }
+[data-look="aura"] .nav.on { background: rgba(255,255,255,.16); }
+[data-look="aura"] .btn { border-radius: 9999px; background: rgba(255,255,255,.10); border-color: transparent; }
+[data-look="aura"] .btn:hover:not(:disabled), [data-look="aura"] .pill:hover:not(.on) { background: rgba(255,255,255,.16); }
+[data-look="aura"] .btn:active:not(:disabled) { background: rgba(255,255,255,.22); }
+[data-look="aura"] .btn.primary, [data-look="aura"] .pill.on { background: var(--a); border-color: transparent; color: #fff; }
+[data-look="aura"] .btn.ghost { background: transparent; }
+[data-look="aura"] .pill { background: rgba(255,255,255,.10); border-color: transparent; }
+[data-look="aura"] .fld { border-radius: 10px; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.08); }
+[data-look="aura"] .fld:focus { background: rgba(255,255,255,.10); outline: 2px solid var(--a); outline-offset: 0; }
+[data-look="aura"] .card { border-radius: 20px; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.08); }
+[data-look="aura"] td { background: rgba(255,255,255,.06); }
+[data-look="aura"] .overlay { background: rgba(0,0,0,.42); }
+[data-look="aura"] .toast { border-radius: 9999px; background: rgba(22,23,27,.86); border-color: rgba(255,255,255,.08); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); }
+[data-look="aura"] .rail .logo { background: #000; border-color: rgba(255,255,255,.2); }
+[data-look="aura"] :focus-visible { outline-color: var(--a); }
+/* Tablets without blur, or with Reduce transparency on, get solid panels with the same layout. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-look="aura"] .glass { background: rgba(28,29,34,.96); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-look="aura"] .glass { background: rgba(28,29,34,.98); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
