@@ -3,6 +3,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, today, voidSale, type Sale } from '../db';
 import { peso } from '../money';
 import { useToast } from '../ui';
+import { buildReport } from '../report';
+import CashCheckPanel from './CashCheck';
 
 const NAMES: Record<string, string> = { cash: 'Cash', gcash_qr: 'GCash QR', gcash_tap: 'GCash tap', stub: 'Meal stub' };
 const REASONS = ['Wrong order', 'Customer cancelled', 'Refund: food problem', 'Payment problem', 'Training sale'];
@@ -13,6 +15,7 @@ export default function Sales() {
   const [voiding, setVoiding] = useState<Sale | null>(null);
   const [reason, setReason] = useState('');
   useEffect(() => { today().then(setDay); }, []);
+  const cash = useLiveQuery(async () => { if (!day) return undefined; await Promise.all([db.sales.count(), db.shifts.count()]); return (await buildReport(day)).cash; }, [day]);
   const sales = useLiveQuery(() => (day ? db.sales.where('day').equals(day).reverse().sortBy('no') : Promise.resolve([] as Sale[])), [day]) ?? [];
   const ok = sales.filter((s) => s.status !== 'void');
   const gross = ok.reduce((s, x) => s + x.totals.due, 0);
@@ -44,7 +47,8 @@ export default function Sales() {
         <div className="glass" style={{ padding: 14 }}><div className="muted small">Transactions</div><div style={{ fontSize: 24, fontWeight: 700 }}>{ok.length}</div></div>
         {by.map((b) => <div key={b.k} className="glass" style={{ padding: 14 }}><div className="muted small">{NAMES[b.k]}</div><div style={{ fontSize: 20, fontWeight: 600 }}>{peso(b.n)}</div></div>)}
       </div>
-      <section className="glass scroll" style={{ padding: 12, flex: 1 }}>
+      {cash && <CashCheckPanel c={cash} />}
+      <section className="glass scroll" style={{ padding: 12, flex: 1, minHeight: 160 }}>
         {!sales.length && <p className="muted" style={{ textAlign: 'center' }}>No sales yet tonight.</p>}
         {sales.length > 0 && (
           <table>

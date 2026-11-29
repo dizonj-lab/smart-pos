@@ -29,7 +29,8 @@ export default function SettingsScreen() {
           {s.vatMode === 'custom' && <label className="f">Custom rate (%)<input className="fld" inputMode="decimal" value={s.customPct} onChange={(e) => save({ customPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></label>}
         </section>
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <h2 style={{ fontSize: 20 }}>Meal stubs and devices</h2>
+          <h2 style={{ fontSize: 20 }}>iQOR, meal stubs and devices</h2>
+          <label className="f">iQOR email for the daily report<input className="fld" type="email" inputMode="email" placeholder="name@iqor.com" defaultValue={s.iqorEmail ?? ''} onBlur={(e) => save({ iqorEmail: e.target.value.trim() })} /></label>
           <label className="f">Stub colors (comma separated, set by iQOR)<input className="fld" defaultValue={s.stubColors.join(', ')} onBlur={(e) => save({ stubColors: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></label>
           <p className="muted small" style={{ margin: 0 }}>Receipts print on 80 mm paper through the browser's print dialog. The cash drawer is cabled to the printer, so it opens when the printer is set to kick the drawer on each print. Direct Bluetooth printing comes in a later build.</p>
           <h2 style={{ fontSize: 20, marginTop: 8 }}>Prototype data</h2>

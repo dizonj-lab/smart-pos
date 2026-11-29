@@ -1,0 +1,42 @@
+import { peso } from '../money';
+import { varianceText, type CashCheck } from '../report';
+
+const t = (ms: number) => new Date(ms).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+
+/** Counted cash in each drawer against what tonight's cash sales say should be there. */
+export default function CashCheckPanel({ c }: { c: CashCheck }) {
+  const tone = (v?: number) => (v === undefined ? 'chip' : v === 0 ? 'chip ok' : 'chip warn');
+  return (
+    <section className="glass" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ fontSize: 18 }}>Cash drawer vs cash sales</h2>
+        <span className="muted small">Cash sales tonight <strong style={{ color: 'var(--ink)' }}>{peso(c.cashSales)}</strong></span>
+      </div>
+      {!c.drawers.length && <p className="muted small" style={{ margin: 0 }}>No shift was opened tonight, so there is no drawer to compare. Open a shift in Shift.</p>}
+      {c.drawers.length > 0 && (
+        <table>
+          <thead><tr><th>Drawer</th><th className="num">Float</th><th className="num">Cash sales</th><th className="num">Should have</th><th className="num">Counted</th><th>Result</th></tr></thead>
+          <tbody>
+            {c.drawers.map((d) => (
+              <tr key={d.label + d.openedAt}>
+                <td><strong>{d.label}</strong><div className="muted small">{t(d.openedAt)} to {d.closedAt ? t(d.closedAt) : 'now'}</div></td>
+                <td className="num">{peso(d.float)}</td>
+                <td className="num">{peso(d.cashSales)}</td>
+                <td className="num" style={{ fontWeight: 700 }}>{peso(d.expected)}</td>
+                <td className="num">{d.counted !== undefined ? peso(d.counted) : '—'}</td>
+                <td><span className={tone(d.variance)} title={d.note}>{d.variance !== undefined ? varianceText(d.variance) : d.mine ? 'Open: count it in Shift' : 'Still open'}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {c.outsideShift > 0 && <p className="small" style={{ margin: 0, color: 'var(--warn)' }}>{peso(c.outsideShift)} of cash sales were made outside any shift, so no drawer count covers them.</p>}
+      {c.drawers.length > 1 && c.drawers.some((d) => d.counted !== undefined) && (
+        <div className="row" style={{ justifyContent: 'space-between', fontWeight: 600 }}>
+          <span>All closed drawers: should have {peso(c.expected)}, counted {peso(c.counted)}</span>
+          <span className={tone(c.variance)}>{varianceText(c.variance)}</span>
+        </div>
+      )}
+    </section>
+  );
+}
