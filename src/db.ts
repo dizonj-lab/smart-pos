@@ -223,10 +223,12 @@ export async function seedIfEmpty(source: 'utak' | 'sample' = 'utak') {
   if ((await db.items.count()) > 0) return;
   const day = await today();
   if (source === 'utak') {
-    const { items } = parseUtakItems(utakCsv);
-    await db.transaction('rw', db.items, db.settings, async () => {
+    const { items, positiveCounts } = parseUtakItems(utakCsv);
+    await db.transaction('rw', db.items, db.moves, db.settings, async () => {
       await db.settings.put(DEFAULT_SETTINGS);
-      await db.items.bulkAdd(items);
+      const ids = (await db.items.bulkAdd(items, { allKeys: true })) as number[];
+      const moves = items.flatMap((it, i) => (it.trackStock && positiveCounts[it.name] ? [{ itemId: ids[i], type: 'count' as const, qty: positiveCounts[it.name], at: Date.now(), day, note: 'From utak (morning count)' }] : []));
+      if (moves.length) await db.moves.bulkAdd(moves);
     });
     return;
   }

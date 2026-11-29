@@ -30,6 +30,15 @@ describe('utak items import', () => {
     expect(r.skipped.some((s) => s.reason === 'Price is zero')).toBe(true);
     expect(r.negativeMorningCounts).toBeGreaterThan(400);
   });
+  it('merges the Ala Carte spellings', () => {
+    expect(r.items.find((i) => i.name === 'Beef Tapa · Ala Carte')).toBeTruthy();
+    expect(r.items.find((i) => i.name === 'Kinamatisan Baboy · Ala Carte')).toBeTruthy();
+    expect(r.items.some((i) => /alacart|alarte/i.test(i.name))).toBe(false);
+  });
+  it('keeps only the positive utak counts', () => {
+    expect(r.positiveCounts['Choco Mani']).toBe(9);
+    expect(r.positiveCounts['Pork Adobo · Combo']).toBeUndefined();
+  });
   it('handles quoted commas', () => {
     const t = parseUtakItems('"","Category","Item","Option","Price","Cost"\n"1","Snacks","Ham, Cheese","","45","20"');
     expect(t.items[0].name).toBe('Ham, Cheese');

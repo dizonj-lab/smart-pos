@@ -33,13 +33,14 @@ export interface UtakImport {
   items: Omit<Item, 'id'>[];
   skipped: { row: number; name: string; reason: string }[];
   negativeMorningCounts: number; // utak rows whose morning inventory was below zero
+  positiveCounts: Record<string, number>; // item name -> utak morning count, only where above zero
 }
 
 /**
  * Reads a utak.io Items export (Category, Item, Option, Price, Cost, ...).
  * Each item and option pair becomes one item, e.g. "Pork Adobo · Combo".
- * utak's Morning Inventory is not imported: most of it is negative, so stock starts at zero
- * and is set with a real count.
+ * utak's Morning Inventory is only kept where it is above zero: most of it is negative, so those
+ * items start at zero and are set with a real count.
  */
 export function parseUtakItems(csv: string): UtakImport {
   const lines = csv.replace(/^﻿/, '').split(/\r?\n/).filter((l) => l.trim() !== '');
@@ -51,26 +52,30 @@ export function parseUtakItems(csv: string): UtakImport {
   const items: Omit<Item, 'id'>[] = [];
   const skipped: UtakImport['skipped'] = [];
   let negativeMorningCounts = 0;
+  const positiveCounts: Record<string, number> = {};
   const seen = new Set<string>();
   lines.slice(1).forEach((line, idx) => {
     const c = splitCsvLine(line);
     const category = tidy(c[iCat] ?? '').replace(/^\d+\s+/, '') || 'Other';
     const base = tidy(c[iItem] ?? '');
-    const option = tidy(c[iOpt] ?? '');
+    // utak has several spellings of Ala Carte (Alacarte, Alacart, Alarte); treat them as one.
+    const option = tidy(c[iOpt] ?? '').replace(/^(ala\s*car(te?)?|alarte)$/i, 'Ala Carte');
     const name = option && option.toLowerCase() !== base.toLowerCase() ? `${base} · ${option}` : base;
     const price = cents(c[iPrice] ?? '');
-    if (iMorning >= 0 && parseFloat(c[iMorning]) < 0) negativeMorningCounts++;
+    const morning = iMorning >= 0 ? parseFloat(c[iMorning]) : NaN;
+    if (morning < 0) negativeMorningCounts++;
     if (!base) return skipped.push({ row: idx + 2, name: '(blank)', reason: 'No item name' });
     if (price <= 0) return skipped.push({ row: idx + 2, name, reason: 'Price is zero' });
     const key = (category + '|' + name).toLowerCase();
     if (seen.has(key)) return skipped.push({ row: idx + 2, name, reason: 'Duplicate' });
     seen.add(key);
+    if (morning > 0 && Number.isInteger(morning)) positiveCounts[name] = morning;
     items.push({
       name, category, price, cost: cents(c[iCost] ?? ''),
-      unit: /combo/i.test(option) ? 'combo' : /ala\s*car/i.test(option) ? 'ala carte' : 'pc',
+      unit: /combo/i.test(option) ? 'combo' : option === 'Ala Carte' ? 'ala carte' : 'pc',
       warm: WARM.test(category), trackStock: !UNTRACKED.test(category),
       active: iOff < 0 || (c[iOff] ?? '').trim().toLowerCase() !== 'true',
     });
   });
-  return { items, skipped, negativeMorningCounts };
+  return { items, skipped, negativeMorningCounts, positiveCounts };
 }
