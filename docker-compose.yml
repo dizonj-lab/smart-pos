@@ -5,4 +5,16 @@ services:
     container_name: smart-pos
     ports:
       - "0.0.0.0:${SMART_POS_PORT:-8092}:80"  # all interfaces, so tablets on the Wi-Fi can connect
+    depends_on: [sync]
+    restart: unless-stopped
+
+  # Backup and sync for the tablets. Reached through the app at /api, so it needs no port of its own.
+  sync:
+    build: ./server
+    image: smart-pos-sync:latest
+    container_name: smart-pos-sync
+    environment:
+      SYNC_KEY: ${SYNC_KEY:-}  # optional; when set, tablets need the same key in Settings
+    volumes:
+      - ./data/sync:/data  # the database and its backups live here on Buddy's
     restart: unless-stopped

@@ -51,3 +51,20 @@ Put it behind HTTPS (for example a reverse proxy with a certificate) for the ful
 ## Look
 
 Settings > Look switches between **Aura Glass** (default) and the original **Smoked glass**, and picks one of nine accent colors. Aura Glass is ported from the [Aura Glass](https://github.com/DevWebeloper/aura-glass) GNOME theme (MIT): its radii, white hairlines, hover steps and accents, rebuilt as web CSS in `src/styles.css` and `src/theme.ts`. The choice is saved per tablet.
+
+## Backup and sync
+
+`docker compose up -d --build` now starts two containers:
+
+- **smart-pos**: the app, on port 8092.
+- **smart-pos-sync**: the sync service (`server/`). It is a small Node service with no dependencies, and it uses Node's built-in SQLite. The app reaches it through nginx at `/api`, so it needs no port of its own.
+
+Each tablet keeps working offline. Every 20 seconds, and as soon as the Wi-Fi comes back, it sends its changes and receives the other tablets' changes for the same **outlet code** (Settings > Backup and sync). Records match across tablets by a shared id. When two tablets change the same record, the newer edit wins. Each tablet only sees its own open shift and cash drawer.
+
+The data lives on Buddy's in `./data/sync/smart-pos.sqlite`. A backup copy goes to `./data/sync/backups/` when the service starts and then every 6 hours, and the newest 14 copies are kept. A reset or replaced tablet gets everything back on its next sync.
+
+To require a key, put `SYNC_KEY=something` in a `.env` file next to `docker-compose.yml` and enter the same key on each tablet.
+
+Known limits in this version:
+- Two tablets that sell the last portion while both are offline can both succeed, so stock can dip below zero until the next count.
+- Receipt numbers can repeat across tablets.
