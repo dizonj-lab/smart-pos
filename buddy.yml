@@ -1,0 +1,20 @@
+# Buddy (buddy.works) pipeline: installs, runs the tests, then builds the static app into dist/.
+# Not yet tried on a Buddy workspace. Check the action names when you import it.
+- pipeline: "Smart-PoS prototype: test and build"
+  on: "EVENT"
+  events:
+    - type: "PUSH"
+      refs:
+        - "refs/heads/main"
+  actions:
+    - action: "Install, test and build"
+      type: "BUILD"
+      docker_image_name: "library/node"
+      docker_image_tag: "22"
+      execute_commands:
+        - "npm ci"
+        - "npm test"
+        - "npm run build"
+      cached_dirs:
+        - "/buddy/smart-pos-prototype/node_modules"
+    # Next step, once the hosting target is chosen: deploy dist/ (for example to a Buddy sandbox or to S3 + CloudFront).
