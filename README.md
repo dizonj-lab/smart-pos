@@ -42,6 +42,8 @@ docker compose logs -f smart-pos
 
 Open `http://<this computer's address>:8080` on the tablet. The build stops if any test fails.
 
+If port 8080 is taken, pick another one: `SMART_POS_PORT=8090 docker compose up -d --build` (or put `SMART_POS_PORT=8090` in a `.env` file next to `docker-compose.yml`).
+
 Note: tablets only allow the camera (for ID photos) and offline mode on HTTPS or localhost.
 Over plain `http://` on the Wi-Fi, the app works but the ID photo button may not open the camera.
 Put it behind HTTPS (for example a reverse proxy with a certificate) for the full prototype.

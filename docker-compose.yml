@@ -4,5 +4,5 @@ services:
     image: smart-pos:latest
     container_name: smart-pos
     ports:
-      - "8080:80"
+      - "${SMART_POS_PORT:-8080}:80"
     restart: unless-stopped
