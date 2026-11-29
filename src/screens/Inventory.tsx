@@ -27,7 +27,8 @@ export default function Inventory() {
 }
 
 function Stock() {
-  const items = useItems().filter((i) => i.trackStock && i.active);
+  const [q, setQ] = useState('');
+  const items = useItems().filter((i) => i.trackStock && i.active && (i.name + ' ' + i.category).toLowerCase().includes(q.toLowerCase()));
   const stock = useStock();
   const toast = useToast();
   const [sel, setSel] = useState<number | null>(null);
@@ -56,6 +57,7 @@ function Stock() {
   return (
     <div className="row" style={{ alignItems: 'stretch', gap: 14, flex: 1, minHeight: 0 }}>
       <section className="glass grow scroll" style={{ padding: 12 }}>
+        <input className="fld" placeholder="Search items or category" aria-label="Search stock" value={q} onChange={(e) => setQ(e.target.value)} />
         <table>
           <thead><tr><th>Item</th><th>Unit</th><th className="num">On hand</th><th>Status</th></tr></thead>
           <tbody>

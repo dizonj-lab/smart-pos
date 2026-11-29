@@ -16,13 +16,13 @@ It is an offline web app (PWA). Data stays on the tablet in the browser (Indexed
 - **Daily menu**: each business day has its own menu. Add item brings over last night's dishes (one tap selects warm meals with leftovers) or picks from the catalog. The register only sells tonight's menu.
 - **Sales tonight**: business day runs 7 PM to 1 PM. Totals are shown by payment method.
 
-Sample menu and stock load on first run. Settings > Reset prototype data reloads them.
+On first run the item catalog loads from Kusinaku's utak.io export (`src/data/utak-items.csv`, 500 items). Stock starts at zero because utak's morning counts are mostly negative: open a shift and enter real counts in Shift > End-of-night stock count (it doubles as the starting count). Settings > Reset prototype data reloads the catalog.
 
 ## Run it
 
 ```
 npm ci
-npm test         # 26 tests: VAT, Senior/PWD, business day, stock blocking, split payment, voids, shift close, counts, daily menu
+npm test         # 32 tests: utak import, VAT, Senior/PWD, business day, stock blocking, split payment, voids, shift close, counts, daily menu
 npm run dev      # open the printed address on the tablet (same Wi-Fi)
 npm run build    # static files in dist/
 ```
