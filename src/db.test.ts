@@ -7,7 +7,7 @@ async function item(name: string) {
 }
 function sale(it: { id?: number; name: string; price: number }, qty: number) {
   const lines = [{ itemId: it.id!, name: it.name, price: it.price, qty }];
-  return { mode: 'Dine-in' as const, lines, totals: computeTotals(lines, 'vat12', 0, 'none'), discount: 'none' as const, method: 'cash' as const, tendered: 100000 };
+  return { mode: 'Dine-in' as const, lines, totals: computeTotals(lines, 'vat12', 0, 'none'), discount: 'none' as const, payments: [{ method: 'cash' as const, amount: computeTotals(lines, 'vat12', 0, 'none').due, tendered: 100000 }] };
 }
 
 beforeEach(async () => { await resetAll(); await seedIfEmpty(); });

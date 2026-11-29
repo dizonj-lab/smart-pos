@@ -1,10 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import type { Tab } from '../App';
+import { currentShift, getMenu, today } from '../db';
 import { computeTotals, peso, type Line } from '../money';
 import { swatch, useItems, useSettings, useStock, useToast } from '../ui';
 import Payment from './Payment';
 
-export default function Register() {
-  const items = useItems().filter((i) => i.active);
+export default function Register({ go }: { go: (t: Tab) => void }) {
+  const [day, setDay] = useState('');
+  useEffect(() => { today().then(setDay); }, []);
+  const menu = useLiveQuery(() => (day ? getMenu(day) : undefined), [day]);
+  const shift = useLiveQuery(() => currentShift().then((s) => s ?? null), []);
+  // Only tonight's menu is sold. With no menu set yet, every active item shows.
+  const items = useItems().filter((i) => i.active && (!menu || menu.itemIds.includes(i.id!)));
   const stock = useStock();
   const settings = useSettings();
   const toast = useToast();
@@ -42,6 +50,18 @@ export default function Register() {
           </div>
           <input className="fld" style={{ width: 280 }} placeholder="Search menu" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search menu" />
         </div>
+        {shift === null && (
+          <div className="row" style={{ padding: '10px 14px', borderRadius: 14, background: 'rgba(245,158,11,.22)', color: 'var(--warn)' }}>
+            <span className="grow">No shift is open. Count the starting cash before taking orders.</span>
+            <button className="btn" onClick={() => go('shift')}>Open shift</button>
+          </div>
+        )}
+        {menu && menu.itemIds.length <= 4 && (
+          <div className="row" style={{ padding: '10px 14px', borderRadius: 14, background: 'var(--chipbg)', color: 'var(--chip)' }}>
+            <span className="grow">Tonight's menu only has {menu.itemIds.length} items. Bring over last night's dishes in Menu.</span>
+            <button className="btn" onClick={() => go('menu')}>Set tonight's menu</button>
+          </div>
+        )}
         <div className="row" style={{ flexWrap: 'wrap' }}>
           {cats.map((c) => <button key={c} className={'pill' + (cat === c ? ' on' : '')} aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}
         </div>
@@ -93,7 +113,7 @@ export default function Register() {
         </div>
         <div className="row muted small" style={{ justifyContent: 'space-between' }}><span>{vatLabel}</span><span>{peso(totals.vat)}</span></div>
         <div className="row" style={{ justifyContent: 'space-between', fontSize: 22, fontWeight: 700 }}><span>Total</span><span>{peso(totals.due)}</span></div>
-        <button className="btn primary big" disabled={!cart.length} onClick={() => setPaying(true)}>Charge {peso(totals.due)}</button>
+        <button className="btn primary big" disabled={!cart.length || !shift} onClick={() => setPaying(true)}>Charge {peso(totals.due)}</button>
       </aside>
 
       {paying && <Payment lines={cart} mode={mode} onClose={() => setPaying(false)} onDone={() => { setPaying(false); setCart([]); }} />}
