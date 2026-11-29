@@ -1,0 +1,8 @@
+services:
+  smart-pos:
+    build: .
+    image: smart-pos:latest
+    container_name: smart-pos
+    ports:
+      - "8080:80"
+    restart: unless-stopped
