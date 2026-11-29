@@ -32,3 +32,16 @@ The tablet must open the app over HTTPS (or localhost) for the camera and offlin
 ## Not in this build yet
 
 Multi-tablet sync, the GCash API, direct Bluetooth printing, and user logins.
+
+## Run it in Docker
+
+```
+docker compose up -d --build     # builds, runs the tests, serves on port 8080
+docker compose logs -f smart-pos
+```
+
+Open `http://<this computer's address>:8080` on the tablet. The build stops if any test fails.
+
+Note: tablets only allow the camera (for ID photos) and offline mode on HTTPS or localhost.
+Over plain `http://` on the Wi-Fi, the app works but the ID photo button may not open the camera.
+Put it behind HTTPS (for example a reverse proxy with a certificate) for the full prototype.
