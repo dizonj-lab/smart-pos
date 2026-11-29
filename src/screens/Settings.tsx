@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { db, resetAll, seedIfEmpty } from '../db';
 import type { VatMode } from '../money';
 import { useSettings, useToast } from '../ui';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } from '../sync';
 import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
 
 export default function SettingsScreen() {
@@ -31,11 +33,12 @@ export default function SettingsScreen() {
           <label className="f">Stub colors (comma separated, set by iQOR)<input className="fld" defaultValue={s.stubColors.join(', ')} onBlur={(e) => save({ stubColors: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></label>
           <p className="muted small" style={{ margin: 0 }}>Receipts print on 80 mm paper through the browser's print dialog. The cash drawer is cabled to the printer, so it opens when the printer is set to kick the drawer on each print. Direct Bluetooth printing comes in a later build.</p>
           <h2 style={{ fontSize: 20, marginTop: 8 }}>Prototype data</h2>
-          <p className="muted small" style={{ margin: 0 }}>Everything is stored on this tablet only and works offline. Resetting deletes all sales, stock and menus, and reloads the item catalog from the utak export (stock starts at zero).</p>
+          <p className="muted small" style={{ margin: 0 }}>Resetting deletes this tablet's sales, stock and menus, and reloads the item catalog from the utak export. With sync on, everything the outlet has synced comes back on the next sync.</p>
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
             : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload the utak catalog</button></div>}
         </section>
-        <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, gridColumn: '1 / -1' }}>
+        <SyncPanel />
+        <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Look</h2>
           <div className="row" style={{ flexWrap: 'wrap' }}>
             {([['aura', 'Aura Glass'], ['smoked', 'Smoked glass']] as [Look, string][]).map(([k, l]) => (
@@ -55,5 +58,40 @@ export default function SettingsScreen() {
         </section>
       </div>
     </>
+  );
+}
+
+/** Backup and sync with the sync service on Buddy's. */
+function SyncPanel() {
+  const toast = useToast();
+  const cfg = useLiveQuery(() => getSyncConfig(), []) ?? DEFAULT_SYNC;
+  const status = useLiveQuery(() => getSyncStatus(), []);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    const r = await syncNow();
+    setBusy(false);
+    toast(r.ok ? { text: `Synced. Sent ${r.pushed}, received ${r.pulled}.` } : { text: 'Sync failed: ' + r.error, bad: true });
+  };
+  const when = status ? new Date(status.at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '';
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ fontSize: 20 }}>Backup and sync</h2>
+        <button className={'pill' + (cfg.enabled ? ' on' : '')} aria-pressed={cfg.enabled} onClick={() => setSyncConfig({ enabled: !cfg.enabled })}>{cfg.enabled ? 'On' : 'Off'}</button>
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>Sends this tablet's sales, stock, shifts, menus and items to the sync service every 20 seconds, and brings in the other tablets of the same outlet. The tablet keeps working offline and catches up when the Wi-Fi is back.</p>
+      <label className="f">Outlet code (the same on every tablet of this outlet)<input className="fld" value={cfg.outlet} onChange={(e) => setSyncConfig({ outlet: e.target.value.trim() })} /></label>
+      <div className="row">
+        <label className="f grow">Server<input className="fld" value={cfg.url} onChange={(e) => setSyncConfig({ url: e.target.value.trim() })} /></label>
+        <label className="f grow">Sync key<input className="fld" type="password" value={cfg.key} onChange={(e) => setSyncConfig({ key: e.target.value })} placeholder="If the server has one" /></label>
+      </div>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <span className="small" style={{ color: !status ? 'var(--mut)' : status.ok ? 'var(--ok)' : 'var(--bad)' }}>
+          {!status ? 'Not synced yet' : status.ok ? `Last synced ${when} · sent ${status.pushed}, received ${status.pulled}` : `Failed at ${when}: ${status.error}`}
+        </span>
+        <button className="btn" disabled={busy} onClick={run}>{busy ? 'Syncing…' : 'Sync now'}</button>
+      </div>
+    </section>
   );
 }

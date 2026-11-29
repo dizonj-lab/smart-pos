@@ -3,7 +3,10 @@ import utakCsv from './data/utak-items.csv?raw';
 import { parseUtakItems } from './importUtak';
 import { businessDayOf, type DiscountKind, type Line, type Totals, type VatMode } from './money';
 
-export interface Item {
+/** Fields every synced record carries. uid is the same on every tablet; updatedAt decides which edit wins. */
+export interface Synced { uid?: string; updatedAt?: number }
+
+export interface Item extends Synced {
   id?: number;
   name: string;
   category: string;
@@ -16,7 +19,7 @@ export interface Item {
 }
 
 export type MoveType = 'count' | 'in' | 'sale' | 'waste' | 'void';
-export interface StockMove {
+export interface StockMove extends Synced {
   id?: number;
   itemId: number;
   type: MoveType;
@@ -34,7 +37,7 @@ export interface Payment {
   reference?: string; // GCash reference number
   stub?: { color: string; serial: string };
 }
-export interface Sale {
+export interface Sale extends Synced {
   id?: number;
   no: number;
   at: number;
@@ -51,8 +54,9 @@ export interface Sale {
   shiftId?: number;
 }
 
-export interface Shift {
+export interface Shift extends Synced {
   id?: number;
+  device?: string; // the tablet whose drawer this is
   day: string;
   openedAt: number;
   float: number; // starting cash in the drawer
@@ -62,13 +66,13 @@ export interface Shift {
   note?: string;
 }
 
-export interface DayMenu {
+export interface DayMenu extends Synced {
   day: string;
   itemIds: number[];
   carried: Record<number, number>; // itemId -> portions carried from the day before
 }
 
-export interface Settings {
+export interface Settings extends Synced {
   key: 'main';
   outlet: string;
   vatMode: VatMode;
@@ -78,13 +82,14 @@ export interface Settings {
   dayCloseHour: number;
 }
 
-class PosDb extends Dexie {
+export class PosDb extends Dexie {
   items!: Table<Item, number>;
   moves!: Table<StockMove, number>;
   sales!: Table<Sale, number>;
   settings!: Table<Settings, string>;
   shifts!: Table<Shift, number>;
   menus!: Table<DayMenu, string>;
+  meta!: Table<{ key: string; value: unknown }, string>;
   constructor(name = 'smart-pos') {
     super(name);
     this.version(1).stores({
@@ -103,8 +108,71 @@ class PosDb extends Dexie {
           delete s.method; delete s.tendered; delete s.reference; delete s.stub;
         })
       );
+    // v3: sync. Every record gets a uid shared across tablets and an updatedAt; meta holds sync state.
+    this.version(3)
+      .stores({
+        items: '++id, category, active, &uid, updatedAt',
+        moves: '++id, itemId, day, type, &uid, updatedAt',
+        sales: '++id, no, day, shiftId, &uid, updatedAt',
+        shifts: '++id, day, closedAt, &uid, updatedAt',
+        menus: 'day, &uid, updatedAt',
+        settings: 'key, &uid, updatedAt',
+        meta: 'key',
+      })
+      .upgrade(async (tx) => {
+        const now = 1; // older than any real edit, so whatever the server already holds wins
+        for (const t of SYNCED) {
+          await tx.table(t).toCollection().modify((r: any) => {
+            r.uid = r.uid ?? uidFor(t, r);
+            r.updatedAt = r.updatedAt ?? now;
+            if (t === 'shifts') r.device = r.device ?? DEVICE;
+          });
+        }
+      });
+    for (const t of SYNCED) {
+      const table = this.table(t);
+      table.hook('creating', (_pk, obj: any, tx: any) => {
+        obj.uid = obj.uid ?? uidFor(t, obj);
+        // An explicit updatedAt is kept: pulled records carry the other tablet's, and seeded records use 1
+        // ("older than any real edit"), so a fresh tablet never overwrites the outlet's catalog with defaults.
+        if (obj.updatedAt === undefined) obj.updatedAt = Date.now();
+        if (t === 'shifts' && !obj.device) obj.device = DEVICE;
+      });
+      table.hook('updating', (mods: any, _pk, old: any, tx: any) => {
+        if (isRemote(tx)) return undefined;
+        // put() replaces the whole record, so keep its uid.
+        return { updatedAt: Date.now(), ...('uid' in mods && !mods.uid ? { uid: old.uid ?? uidFor(t, old) } : {}) };
+      });
+    }
   }
 }
+
+export const SYNCED = ['settings', 'items', 'shifts', 'menus', 'sales', 'moves'] as const;
+export type SyncedTable = (typeof SYNCED)[number];
+
+const rid = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36));
+/** This tablet's id, kept in the browser so it survives a data reset. */
+export const DEVICE: string = (() => {
+  try {
+    const k = 'smartpos.device';
+    const v = localStorage.getItem(k) || rid();
+    localStorage.setItem(k, v);
+    return v;
+  } catch { return rid(); }
+})();
+
+/** Records that every tablet creates the same way get the same uid, so they merge instead of doubling. */
+function uidFor(t: SyncedTable, r: any): string {
+  if (t === 'settings') return 'settings:' + r.key;
+  if (t === 'menus') return 'menu:' + r.day;
+  if (t === 'items') return 'item:' + r.name;
+  return rid();
+}
+
+/** Pulled records are written in a transaction marked remote, so they keep the other tablet's updatedAt. */
+const REMOTE = Symbol('remote');
+const isRemote = (tx: any) => { for (let t = tx; t; t = t.parent) if (t[REMOTE]) return true; return false; };
+export function markRemote(tx: unknown) { (tx as any)[REMOTE] = true; }
 
 export const db = new PosDb();
 
@@ -219,15 +287,18 @@ const SAMPLE: Omit<Item, 'id'>[] = [
  * counts are mostly negative; set real counts in Shift > End-of-night stock count or Inventory.
  * 'sample': the small demo menu with counts and menus, used by the tests.
  */
+/** updatedAt for seeded records: older than any real edit, so synced data always wins. */
+const SEEDED = 1;
+
 export async function seedIfEmpty(source: 'utak' | 'sample' = 'utak') {
   if ((await db.items.count()) > 0) return;
   const day = await today();
   if (source === 'utak') {
     const { items, positiveCounts } = parseUtakItems(utakCsv);
     await db.transaction('rw', db.items, db.moves, db.settings, async () => {
-      await db.settings.put(DEFAULT_SETTINGS);
-      const ids = (await db.items.bulkAdd(items, { allKeys: true })) as number[];
-      const moves = items.flatMap((it, i) => (it.trackStock && positiveCounts[it.name] ? [{ itemId: ids[i], type: 'count' as const, qty: positiveCounts[it.name], at: Date.now(), day, note: 'From utak (morning count)' }] : []));
+      await db.settings.put({ ...DEFAULT_SETTINGS, updatedAt: SEEDED });
+      const ids = (await db.items.bulkAdd(items.map((it) => ({ ...it, updatedAt: SEEDED })), { allKeys: true })) as number[];
+      const moves = items.flatMap((it, i) => (it.trackStock && positiveCounts[it.name] ? [{ uid: 'count:utak:' + it.name, updatedAt: SEEDED, itemId: ids[i], type: 'count' as const, qty: positiveCounts[it.name], at: Date.now(), day, note: 'From utak (morning count)' }] : []));
       if (moves.length) await db.moves.bulkAdd(moves);
     });
     return;
@@ -268,7 +339,8 @@ export async function voidSale(id: number, reason: string) {
 // ---- Shifts and the cash drawer ----
 
 async function openShiftIn() {
-  return (await db.shifts.toArray()).find((x) => !x.closedAt);
+  // Other tablets' shifts arrive by sync; each tablet only works its own drawer.
+  return (await db.shifts.toArray()).find((x) => !x.closedAt && (!x.device || x.device === DEVICE));
 }
 export const currentShift = () => openShiftIn();
 
