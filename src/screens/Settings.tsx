@@ -28,9 +28,9 @@ export default function SettingsScreen() {
           <label className="f">Stub colors (comma separated, set by iQOR)<input className="fld" defaultValue={s.stubColors.join(', ')} onBlur={(e) => save({ stubColors: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></label>
           <p className="muted small" style={{ margin: 0 }}>Receipts print on 80 mm paper through the browser's print dialog. The cash drawer is cabled to the printer, so it opens when the printer is set to kick the drawer on each print. Direct Bluetooth printing comes in a later build.</p>
           <h2 style={{ fontSize: 20, marginTop: 8 }}>Prototype data</h2>
-          <p className="muted small" style={{ margin: 0 }}>Everything is stored on this tablet only and works offline. Resetting deletes all sales and stock and reloads the sample menu.</p>
+          <p className="muted small" style={{ margin: 0 }}>Everything is stored on this tablet only and works offline. Resetting deletes all sales and stock and reloads the Kusinaku item list (imported from Utak).</p>
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
-            : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload sample</button></div>}
+            : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload items</button></div>}
         </section>
       </div>
     </>

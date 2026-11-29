@@ -10,7 +10,7 @@ function sale(it: { id?: number; name: string; price: number }, qty: number) {
   return { mode: 'Dine-in' as const, lines, totals: computeTotals(lines, 'vat12', 0, 'none'), discount: 'none' as const, payments: [{ method: 'cash' as const, amount: computeTotals(lines, 'vat12', 0, 'none').due, tendered: 100000 }] };
 }
 
-beforeEach(async () => { await resetAll(); await seedIfEmpty(); });
+beforeEach(async () => { await resetAll(); await seedIfEmpty('sample'); });
 
 describe('stock', () => {
   it('sample starting counts are loaded', async () => {

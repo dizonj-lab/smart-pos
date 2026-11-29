@@ -62,7 +62,7 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
             <button className="btn" onClick={() => go('menu')}>Set tonight's menu</button>
           </div>
         )}
-        <div className="row" style={{ flexWrap: 'wrap' }}>
+        <div className="row" role="group" aria-label="Categories" style={{ flexWrap: 'nowrap', overflowX: 'auto', flexShrink: 0, paddingBottom: 4, scrollbarWidth: 'thin' }}>
           {cats.map((c) => <button key={c} className={'pill' + (cat === c ? ' on' : '')} aria-pressed={cat === c} onClick={() => setCat(c)}>{c}</button>)}
         </div>
         <div className="grid scroll" style={{ flex: 1 }}>

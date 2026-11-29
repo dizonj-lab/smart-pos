@@ -1,4 +1,6 @@
 import Dexie, { type Table } from 'dexie';
+import { fromUtakCsv } from './catalog';
+import kusinakuCsv from './data/kusinaku-items.csv?raw';
 import { businessDayOf, type DiscountKind, type Line, type Totals, type VatMode } from './money';
 
 export interface Item {
@@ -210,9 +212,14 @@ const SAMPLE: Omit<Item, 'id'>[] = [
   { name: 'Turon', category: 'Snacks', price: 2000, cost: 700, unit: 'piece', warm: false, trackStock: true, active: true },
 ];
 
-/** Loads sample items and starting counts on first run only. */
-export async function seedIfEmpty() {
+/**
+ * Loads the starting catalog on first run only.
+ * 'kusinaku' (default) is the Kusinaku item list exported from Utak (src/data/kusinaku-items.csv).
+ * 'sample' is the small demo menu the tests use.
+ */
+export async function seedIfEmpty(dataset: 'kusinaku' | 'sample' = 'kusinaku') {
   if ((await db.items.count()) > 0) return;
+  if (dataset === 'kusinaku') return loadCatalog(kusinakuCsv, 'Starting count (Utak import)');
   const counts = [12, 10, 8, 10, 6, 0, 10, 0, 24, 30, 0];
   const day = await today();
   await db.transaction('rw', [db.items, db.moves, db.settings, db.menus], async () => {
@@ -227,6 +234,20 @@ export async function seedIfEmpty() {
     await db.menus.put({ day: addDays(day, -1), itemIds: ids.filter((_, i) => i !== 10), carried: {} });
     await db.menus.put({ day, itemIds: [ids[5], ids[7], ids[8], ids[9]], carried: {} });
   });
+}
+
+/** Adds every item from a Utak CSV export, with its starting count. No daily menu is set, so the register shows all items. */
+export async function loadCatalog(csv: string, note = 'Starting count (CSV import)') {
+  const { rows, skipped } = fromUtakCsv(csv);
+  const day = await today();
+  await db.transaction('rw', [db.items, db.moves, db.settings], async () => {
+    if (!(await db.settings.get('main'))) await db.settings.put(DEFAULT_SETTINGS);
+    for (const r of rows) {
+      const id = await db.items.add(r.item);
+      if (r.item.trackStock && r.startCount > 0) await db.moves.add({ itemId: id, type: 'count', qty: r.startCount, at: Date.now(), day, note });
+    }
+  });
+  return { added: rows.length, skipped };
 }
 
 // ---- Voids ----

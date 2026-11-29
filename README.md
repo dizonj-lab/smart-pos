@@ -16,13 +16,20 @@ It is an offline web app (PWA). Data stays on the tablet in the browser (Indexed
 - **Daily menu**: each business day has its own menu. Add item brings over last night's dishes (one tap selects warm meals with leftovers) or picks from the catalog. The register only sells tonight's menu.
 - **Sales tonight**: business day runs 7 PM to 1 PM. Totals are shown by payment method.
 
-Sample menu and stock load on first run. Settings > Reset prototype data reloads them.
+On first run the app loads the Kusinaku item list exported from Utak (`src/data/kusinaku-items.csv`, 500 items).
+Each item + option becomes one item, e.g. "Pork Adobo (Combo)". Settings > Reset prototype data reloads it.
+To update the list, replace that CSV with a newer Utak "Items" export and rebuild.
+
+Import rules: categories lose their number prefix ("01 Beef" becomes "Beef"); the many spellings of "Ala Carte" are merged;
+rows with no price are skipped. Coffee, rice, service fees and events are not stock-tracked; everything else is.
+Utak's "Morning Inventory" counts down with every sale even when nobody counted, so it is negative for almost every item.
+Only positive values are used as starting counts; everything else starts at 0. Do a starting count in Inventory before selling.
 
 ## Run it
 
 ```
 npm ci
-npm test         # 26 tests: VAT, Senior/PWD, business day, stock blocking, split payment, voids, shift close, counts, daily menu
+npm test         # 33 tests: Utak import, VAT, Senior/PWD, business day, stock blocking, split payment, voids, shift close, counts, daily menu
 npm run dev      # open the printed address on the tablet (same Wi-Fi)
 npm run build    # static files in dist/
 ```

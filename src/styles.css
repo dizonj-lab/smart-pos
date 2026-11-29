@@ -44,7 +44,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .btn.primary { background: var(--a); border-color: var(--a); color: #fff; }
 .btn.big { height: 56px; font-size: 17px; }
 .btn.ghost { background: transparent; }
-.pill { height: 40px; padding: 0 14px; border-radius: 999px; background: var(--tile); border: 1px solid var(--line); font-weight: 600; font-size: 13px; }
+.pill { flex-shrink: 0; white-space: nowrap; height: 40px; padding: 0 14px; border-radius: 999px; background: var(--tile); border: 1px solid var(--line); font-weight: 600; font-size: 13px; }
 .pill.on { background: var(--a); border-color: var(--a); color: #fff; }
 .chip { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; background: var(--chipbg); color: var(--chip); }
 .chip.warn { background: rgba(245,158,11,.22); color: var(--warn); }
