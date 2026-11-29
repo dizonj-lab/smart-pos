@@ -9,7 +9,7 @@ import { peso } from './money';
 export interface InventoryRow { name: string; category: string; unit: string; opening: number; added: number; sold: number; waste: number; adjusted: number; closing: number }
 export interface Drawer {
   label: string; mine: boolean; openedAt: number; closedAt?: number; float: number;
-  cashSales: number; expected: number; counted?: number; variance?: number; note?: string;
+  cashSales: number; expected: number; counted?: number; variance?: number; note?: string; openedBy?: string; closedBy?: string;
 }
 /** Cash in the drawers against tonight's cash sales. */
 export interface CashCheck {
@@ -110,7 +110,7 @@ export async function buildReport(day: string): Promise<DailyReport> {
     return {
       label: `Drawer ${i + 1}${sh.device === DEVICE ? ' (this tablet)' : ''}`, mine: sh.device === DEVICE,
       openedAt: sh.openedAt, closedAt: sh.closedAt, float: sh.float, cashSales, expected,
-      counted: sh.closedAt ? sh.counted : undefined, variance: sh.closedAt && sh.counted !== undefined ? sh.counted - expected : undefined, note: sh.note,
+      openedBy: sh.openedBy, closedBy: sh.closedBy, counted: sh.closedAt ? sh.counted : undefined, variance: sh.closedAt && sh.counted !== undefined ? sh.counted - expected : undefined, note: sh.note,
     };
   });
   const closed = drawers.filter((d) => d.counted !== undefined);
@@ -177,7 +177,7 @@ export function toText(r: DailyReport): string {
   L.push('', 'CASH DRAWER CHECK (counted cash vs cash sales)');
   const C = r.cash;
   L.push(`Cash sales tonight: ${peso(C.cashSales)}`);
-  for (const d of C.drawers) L.push(`  ${d.label}: float ${peso(d.float)} + cash sales ${peso(d.cashSales)} = should have ${peso(d.expected)}. ` + (d.counted !== undefined ? `Counted ${peso(d.counted)}: ${varianceText(d.variance!)}${d.note ? ` (${d.note})` : ''}` : 'Not closed yet.'));
+  for (const d of C.drawers) L.push(`  ${d.label}: float ${peso(d.float)} + cash sales ${peso(d.cashSales)} = should have ${peso(d.expected)}. ` + (d.counted !== undefined ? `Counted ${peso(d.counted)}${d.closedBy ? ` by ${d.closedBy}` : ''}: ${varianceText(d.variance!)}${d.note ? ` (${d.note})` : ''}` : 'Not closed yet.'));
   if (C.outsideShift) L.push(`  Cash sales outside any shift: ${peso(C.outsideShift)}`);
   if (C.drawers.length) L.push(`All closed drawers: expected ${peso(C.expected)}, counted ${peso(C.counted)}, ${varianceText(C.variance)}${C.openDrawers ? `. ${C.openDrawers} drawer(s) still open` : ''}`);
   else L.push('No shift was opened, so there is no drawer count.');

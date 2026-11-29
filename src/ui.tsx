@@ -1,10 +1,14 @@
 import { createContext, useContext } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { DEFAULT_SETTINGS, db, onHandAll } from './db';
+import { DEFAULT_SETTINGS, db, onHandAll, type User } from './db';
 
 export interface ToastMsg { text: string; bad?: boolean }
 export const ToastContext = createContext<(t: ToastMsg) => void>(() => undefined);
 export const useToast = () => useContext(ToastContext);
+
+/** The person signed in on this tablet. */
+export const UserContext = createContext<User | null>(null);
+export const useUser = () => useContext(UserContext);
 
 export function Toast({ msg }: { msg: ToastMsg }) {
   return <div className={'toast' + (msg.bad ? ' bad' : '')} role="status">{msg.text}</div>;

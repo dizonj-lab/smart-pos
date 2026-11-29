@@ -1,4 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { ROLE_NAMES, signIn, TABS_FOR } from './auth';
+import { db, type User } from './db';
+import Lock from './screens/Lock';
 import Register from './screens/Register';
 import Inventory from './screens/Inventory';
 import Sales from './screens/Sales';
@@ -6,7 +10,7 @@ import SettingsScreen from './screens/Settings';
 import Shift from './screens/Shift';
 import Menu from './screens/Menu';
 import Report from './screens/Report';
-import { Toast, ToastContext, type ToastMsg } from './ui';
+import { Toast, ToastContext, UserContext, useSettings, type ToastMsg } from './ui';
 
 export type Tab = 'register' | 'menu' | 'inventory' | 'sales' | 'report' | 'shift' | 'settings';
 const TABS: { id: Tab; label: string; icon: string }[] = [
@@ -23,17 +27,52 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('register');
   const [toast, setToast] = useState<ToastMsg | null>(null);
   const show = (t: ToastMsg) => { setToast(t); setTimeout(() => setToast((cur) => (cur === t ? null : cur)), 3500); };
+  const [userId, setUserId] = useState<number | null>(null);
+  // Live, so a role change or a deactivation on another tablet takes effect here too.
+  const user = useLiveQuery(async () => (userId === null ? null : (await db.users.get(userId)) ?? null), [userId]);
+  const lockMinutes = useSettings().lockMinutes ?? 15;
+  const lock = () => { signIn(null); setUserId(null); };
+  const enter = (u: User) => { signIn(u); setUserId(u.id!); const allowed = TABS_FOR[u.role]; if (!allowed.includes(tab)) setTab(allowed[0]); };
+
+  useEffect(() => { if (user) signIn(user); if (user && !user.active) lock(); }, [user]);
+  // Lock after a few idle minutes, so the next person signs in as themselves.
+  useEffect(() => {
+    if (userId === null || !lockMinutes) return;
+    let t = setTimeout(lock, lockMinutes * 60_000);
+    const poke = () => { clearTimeout(t); t = setTimeout(lock, lockMinutes * 60_000); };
+    window.addEventListener('pointerdown', poke); window.addEventListener('keydown', poke);
+    return () => { clearTimeout(t); window.removeEventListener('pointerdown', poke); window.removeEventListener('keydown', poke); };
+  }, [userId, lockMinutes]);
+
+  const tabs = user ? TABS.filter((t) => TABS_FOR[user.role].includes(t.id)) : [];
+  if (!user) {
+    return (
+      <ToastContext.Provider value={show}>
+        {user === null && <Lock onSignIn={enter} />}
+        {toast && <Toast msg={toast} />}
+      </ToastContext.Provider>
+    );
+  }
   return (
     <ToastContext.Provider value={show}>
+    <UserContext.Provider value={user}>
       <div className="shell">
         <nav className="glass rail" aria-label="Main">
           <div className="logo" aria-hidden="true">K</div>
-          {TABS.map((t) => (
+          {tabs.map((t) => (
             <button key={t.id} className={'nav' + (tab === t.id ? ' on' : '')} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={t.icon} /></svg>
               {t.label}
             </button>
           ))}
+          <div style={{ marginTop: 'auto', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div className="small" style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.name}</div>
+            <div className="muted" style={{ fontSize: 10 }}>{ROLE_NAMES[user.role]}</div>
+            <button className="nav" onClick={lock} aria-label={`Lock. Signed in as ${user.name}`}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>
+              Lock
+            </button>
+          </div>
         </nav>
         <div className="main">
           {tab === 'register' && <Register go={setTab} />}
@@ -46,6 +85,7 @@ export default function App() {
         </div>
       </div>
       {toast && <Toast msg={toast} />}
+    </UserContext.Provider>
     </ToastContext.Provider>
   );
 }

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, today, voidSale, type Sale } from '../db';
 import { peso } from '../money';
-import { useToast } from '../ui';
+import { useToast, useUser } from '../ui';
+import { can, supervisorByPin } from '../auth';
 import { buildReport } from '../report';
 import CashCheckPanel from './CashCheck';
 
@@ -14,6 +15,10 @@ export default function Sales() {
   const [day, setDay] = useState('');
   const [voiding, setVoiding] = useState<Sale | null>(null);
   const [reason, setReason] = useState('');
+  const [supPin, setSupPin] = useState('');
+  const user = useUser();
+  const needsApproval = !can(user, 'void');
+  const readOnly = user?.role === 'auditor';
   useEffect(() => { today().then(setDay); }, []);
   const cash = useLiveQuery(async () => { if (!day) return undefined; await Promise.all([db.sales.count(), db.shifts.count()]); return (await buildReport(day)).cash; }, [day]);
   const sales = useLiveQuery(() => (day ? db.sales.where('day').equals(day).reverse().sortBy('no') : Promise.resolve([] as Sale[])), [day]) ?? [];
@@ -26,9 +31,15 @@ export default function Sales() {
   const confirmVoid = async () => {
     if (!voiding) return;
     try {
-      await voidSale(voiding.id!, reason);
+      let approvedBy: string | undefined;
+      if (needsApproval) {
+        const sup = await supervisorByPin(supPin);
+        if (!sup) { setSupPin(''); return toast({ text: 'That is not a supervisor PIN', bad: true }); }
+        approvedBy = sup.name;
+      }
+      await voidSale(voiding.id!, reason, approvedBy);
       toast({ text: `Sale #${voiding.no} voided. Stock was put back.` });
-      setVoiding(null); setReason('');
+      setVoiding(null); setReason(''); setSupPin('');
     } catch (e) {
       toast({ text: (e as Error).message, bad: true });
     }
@@ -59,7 +70,7 @@ export default function Sales() {
                 return (
                   <tr key={s.id} style={{ opacity: v ? 0.55 : 1 }}>
                     <td>{s.no}</td>
-                    <td className="muted">{new Date(s.at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}</td>
+                    <td className="muted">{new Date(s.at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}{s.by && <div className="small">{s.by}</div>}</td>
                     <td style={{ textDecoration: v ? 'line-through' : undefined }}>{s.lines.map((l) => `${l.qty} ${l.name}`).join(', ')}</td>
                     <td>
                       {s.payments.map((p, i) => (
@@ -73,8 +84,8 @@ export default function Sales() {
                     <td>{s.discount === 'none' ? <span className="muted">—</span> : <span className="chip">{s.discount === 'senior' ? 'Senior' : 'PWD'} · ID photo {s.discountInfo?.photo ? 'saved' : 'missing'}</span>}</td>
                     <td className="num" style={{ fontWeight: 600, textDecoration: v ? 'line-through' : undefined }}>{peso(s.totals.due)}</td>
                     <td className="num">
-                      {v ? <span className="chip bad" title={s.voidReason}>Void · {s.voidReason}</span>
-                        : <button className="btn" style={{ height: 40 }} onClick={() => { setVoiding(s); setReason(''); }}>Void / refund</button>}
+                      {v ? <span className="chip bad" title={s.voidReason}>Void · {s.voidReason}{s.voidBy ? ` · ${s.voidBy}` : ''}</span>
+                        : readOnly ? null : <button className="btn" style={{ height: 40 }} onClick={() => { setVoiding(s); setReason(''); }}>Void / refund</button>}
                     </td>
                   </tr>
                 );
@@ -98,9 +109,10 @@ export default function Sales() {
               {REASONS.map((r) => <button key={r} className={'pill' + (reason === r ? ' on' : '')} aria-pressed={reason === r} onClick={() => setReason(r)}>{r}</button>)}
             </div>
             <label className="f">Reason<input className="fld" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Pick one above or type it" /></label>
+            {needsApproval && <label className="f">Supervisor PIN to approve<input className="fld" type="password" inputMode="numeric" autoComplete="off" value={supPin} onChange={(e) => setSupPin(e.target.value.replace(/\D/g, '').slice(0, 6))} /></label>}
             <div className="row">
-              <button className="btn grow" onClick={() => setVoiding(null)}>Keep sale</button>
-              <button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} disabled={!reason.trim()} onClick={confirmVoid}>Void sale</button>
+              <button className="btn grow" onClick={() => { setVoiding(null); setSupPin(''); }}>Keep sale</button>
+              <button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} disabled={!reason.trim() || (needsApproval && supPin.length < 4)} onClick={confirmVoid}>Void sale</button>
             </div>
           </div>
         </div>

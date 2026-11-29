@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { db, resetAll, seedIfEmpty } from '../db';
 import type { VatMode } from '../money';
-import { useSettings, useToast } from '../ui';
+import { useSettings, useToast, useUser } from '../ui';
+import { createUser, ROLE_NAMES, setPin, validPin } from '../auth';
+import type { Role } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } from '../sync';
 import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
@@ -38,6 +40,7 @@ export default function SettingsScreen() {
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
             : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload the utak catalog</button></div>}
         </section>
+        <UsersPanel />
         <SyncPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Look</h2>
@@ -93,6 +96,77 @@ function SyncPanel() {
         </span>
         <button className="btn" disabled={busy} onClick={run}>{busy ? 'Syncing…' : 'Sync now'}</button>
       </div>
+    </section>
+  );
+}
+
+/** Staff and their PINs. Synced, so every tablet of the outlet knows the same people. */
+function UsersPanel() {
+  const toast = useToast();
+  const me = useUser();
+  const s = useSettings();
+  const users = useLiveQuery(() => db.users.toArray(), []) ?? [];
+  const [name, setName] = useState('');
+  const [role, setRole] = useState<Role>('cashier');
+  const [pin, setPinV] = useState('');
+  const [resetFor, setResetFor] = useState<number | null>(null);
+  const [newPin, setNewPin] = useState('');
+  const supervisors = users.filter((u) => u.active && u.role === 'supervisor').length;
+  const add = async () => {
+    try { await createUser(name, role, pin); toast({ text: `${name.trim()} added as ${ROLE_NAMES[role]}` }); setName(''); setPinV(''); }
+    catch (e) { toast({ text: (e as Error).message, bad: true }); }
+  };
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, gridColumn: '1 / -1' }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ fontSize: 20 }}>Staff and PINs</h2>
+        <label className="row small muted">Lock after
+          <select className="fld" style={{ width: 120, height: 40 }} value={s.lockMinutes ?? 15} onChange={(e) => db.settings.put({ ...s, lockMinutes: Number(e.target.value) })}>
+            {[5, 10, 15, 30, 60, 0].map((m) => <option key={m} value={m}>{m ? `${m} min idle` : 'Never'}</option>)}
+          </select>
+        </label>
+      </div>
+      <table>
+        <thead><tr><th>Name</th><th>Role</th><th></th></tr></thead>
+        <tbody>
+          {users.map((u) => (
+            <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
+              <td><strong>{u.name}</strong>{u.id === me?.id ? <span className="muted small"> · you</span> : null}{!u.active && <span className="muted small"> · removed</span>}</td>
+              <td>
+                <select className="fld" style={{ width: 170, height: 40 }} value={u.role} disabled={!u.active || (u.role === 'supervisor' && supervisors <= 1)} aria-label={`Role of ${u.name}`}
+                  onChange={(e) => db.users.update(u.id!, { role: e.target.value as Role })}>
+                  {(Object.keys(ROLE_NAMES) as Role[]).map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
+                </select>
+              </td>
+              <td className="num">
+                {resetFor === u.id ? (
+                  <span className="row" style={{ justifyContent: 'flex-end' }}>
+                    <input className="fld" style={{ width: 120, height: 40 }} type="password" inputMode="numeric" placeholder="New PIN" aria-label={`New PIN for ${u.name}`} value={newPin} onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))} />
+                    <button className="btn" style={{ height: 40 }} disabled={!validPin(newPin)} onClick={async () => { await setPin(u, newPin); setResetFor(null); setNewPin(''); toast({ text: `PIN changed for ${u.name}` }); }}>Save</button>
+                    <button className="btn ghost" style={{ height: 40 }} onClick={() => setResetFor(null)}>Cancel</button>
+                  </span>
+                ) : u.active ? (
+                  <span className="row" style={{ justifyContent: 'flex-end' }}>
+                    <button className="btn" style={{ height: 40 }} onClick={() => { setResetFor(u.id!); setNewPin(''); }}>Change PIN</button>
+                    <button className="btn" style={{ height: 40 }} disabled={u.id === me?.id || (u.role === 'supervisor' && supervisors <= 1)} onClick={() => db.users.update(u.id!, { active: false })}>Remove</button>
+                  </span>
+                ) : <button className="btn" style={{ height: 40 }} onClick={() => db.users.update(u.id!, { active: true })}>Restore</button>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="row" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <label className="f grow">Name<input className="fld" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="f">Role
+          <select className="fld" style={{ width: 170 }} value={role} onChange={(e) => setRole(e.target.value as Role)}>
+            {(Object.keys(ROLE_NAMES) as Role[]).map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
+          </select>
+        </label>
+        <label className="f">PIN (4 to 6 digits)<input className="fld" style={{ width: 150 }} type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPinV(e.target.value.replace(/\D/g, '').slice(0, 6))} /></label>
+        <button className="btn primary" disabled={!name.trim() || !validPin(pin)} onClick={add}>Add person</button>
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>Cashiers sell, open and close their drawer and count stock; voids need a supervisor PIN. Kitchen staff set the menu and log refills and waste. The iQOR auditor can only view sales, the report and inventory. Sales, voids, shifts and stock changes record who did them.</p>
     </section>
   );
 }
