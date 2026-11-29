@@ -9,6 +9,11 @@ It is an offline web app (PWA). Data stays on the tablet in the browser (Indexed
 - **Ordering**: menu grid by category with search, dine-in or take-out. Shows stock left. Sales that would push stock below zero are blocked (on the register and again when the sale is saved).
 - **Payment**: cash with quick amounts and change, GCash QR, GCash tap (reference number required), and iQOR meal stubs (color and serial). Senior and PWD discounts require a name, ID number and an ID photo from the tablet camera. VAT is a setting: 12%, zero-rated (Ecozone) or custom.
 - **Receipt**: prints on 80 mm paper through the browser print dialog. It is marked as not an official receipt.
+- **Split payment**: part cash, part GCash (or a stub for the rest). Payments must add up to the amount due.
+- **Voids and refunds**: from Sales tonight, with a reason. Stock goes back and the sale drops out of totals.
+- **Shift and cash drawer**: open a shift with the starting cash, close it with a cash count. Shows what should be in the drawer and whether it is over or short (a note is required).
+- **End-of-night stock count**: type what is left for every item at once; differences are shown and saved as counts.
+- **Daily menu**: each business day has its own menu. Add item brings over last night's dishes (one tap selects warm meals with leftovers) or picks from the catalog. The register only sells tonight's menu.
 - **Sales tonight**: business day runs 7 PM to 1 PM. Totals are shown by payment method.
 
 Sample menu and stock load on first run. Settings > Reset prototype data reloads them.
@@ -17,7 +22,7 @@ Sample menu and stock load on first run. Settings > Reset prototype data reloads
 
 ```
 npm ci
-npm test         # 16 tests: VAT, Senior/PWD, business day, stock blocking
+npm test         # 26 tests: VAT, Senior/PWD, business day, stock blocking, split payment, voids, shift close, counts, daily menu
 npm run dev      # open the printed address on the tablet (same Wi-Fi)
 npm run build    # static files in dist/
 ```
@@ -26,7 +31,7 @@ The tablet must open the app over HTTPS (or localhost) for the camera and offlin
 
 ## Not in this build yet
 
-Split payment, voids and refunds, the daily menu carry-over, multi-tablet sync, the GCash API, direct Bluetooth printing, and user logins.
+Multi-tablet sync, the GCash API, direct Bluetooth printing, and user logins.
 
 ## Run it in Docker
 

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { recordSale, StockError, type PayMethod, type Sale } from '../db';
+import { recordSale, StockError, type PayMethod, type Payment as Part, type Sale } from '../db';
 import { computeTotals, peso, type DiscountKind, type Line } from '../money';
 import { toCentavos, useSettings, useToast } from '../ui';
 
@@ -24,15 +24,25 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
   const [ref, setRef] = useState('');
   const [stubColor, setStubColor] = useState(s.stubColors[0] ?? '');
   const [serial, setSerial] = useState('');
+  const [amount, setAmount] = useState('');
+  const [parts, setParts] = useState<Part[]>([]);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<Sale | null>(null);
 
   useEffect(() => () => { if (photoUrl) URL.revokeObjectURL(photoUrl); }, [photoUrl]);
 
   const t = computeTotals(lines, s.vatMode, s.customPct, disc);
+  const paidSoFar = parts.reduce((a, p) => a + p.amount, 0);
+  const remaining = t.due - paidSoFar;
   const cash = toCentavos(tendered || '0');
-  const change = cash - t.due;
-  const quick = [t.due, ...[10000, 20000, 50000, 100000].filter((v) => v > t.due)].slice(0, 4);
+  // Cash: what is applied to the bill is capped at what is left; the rest is change.
+  const cashApplied = isNaN(cash) ? 0 : Math.min(cash, remaining);
+  const change = cash - remaining;
+  // GCash: the amount defaults to everything left. A smaller amount means the rest is paid another way.
+  const typed = amount.trim() ? toCentavos(amount) : remaining;
+  const applied = method === 'cash' ? cashApplied : method === 'stub' ? remaining : typed;
+  const covers = applied === remaining;
+  const quick = [remaining, ...[10000, 20000, 50000, 100000].filter((v) => v > remaining)].slice(0, 4);
 
   const problems: string[] = [];
   if (disc !== 'none') {
@@ -40,20 +50,31 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
     if (!idNo.trim()) problems.push('ID number');
     if (!photo) problems.push('ID photo');
   }
-  if (method === 'cash' && (isNaN(cash) || change < 0)) problems.push('cash received');
+  if (method === 'cash' && (isNaN(cash) || cash <= 0)) problems.push('cash received');
   if ((method === 'gcash_qr' || method === 'gcash_tap') && !/^\d{6,15}$/.test(ref.trim())) problems.push('GCash reference number (6 to 15 digits)');
+  if ((method === 'gcash_qr' || method === 'gcash_tap') && (isNaN(typed) || typed <= 0 || typed > remaining)) problems.push(`an amount up to ${peso(remaining)}`);
   if (method === 'stub' && !serial.trim()) problems.push('stub serial number');
 
+  const currentPart = (): Part => ({
+    method, amount: applied,
+    tendered: method === 'cash' ? cash : undefined,
+    reference: method === 'gcash_qr' || method === 'gcash_tap' ? ref.trim() : undefined,
+    stub: method === 'stub' ? { color: stubColor, serial: serial.trim() } : undefined,
+  });
+  const addPart = () => {
+    if (problems.length || covers) return;
+    setParts([...parts, currentPart()]);
+    setTendered(''); setRef(''); setSerial(''); setAmount('');
+    setMethod(method === 'cash' ? 'gcash_qr' : 'cash');
+  };
+
   const pay = async () => {
-    if (problems.length || busy) return;
+    if (problems.length || busy || !covers) return;
     setBusy(true);
     try {
       const sale = await recordSale({
-        mode, lines, totals: t, discount: disc, method,
+        mode, lines, totals: t, discount: disc, payments: [...parts, currentPart()],
         discountInfo: disc !== 'none' ? { name: idName.trim(), idNo: idNo.trim(), photo: photo ?? undefined } : undefined,
-        tendered: method === 'cash' ? cash : undefined,
-        reference: method === 'gcash_qr' || method === 'gcash_tap' ? ref.trim() : undefined,
-        stub: method === 'stub' ? { color: stubColor, serial: serial.trim() } : undefined,
       });
       setDone(sale);
     } catch (e) {
@@ -74,7 +95,7 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
           <hr style={{ border: 0, borderTop: '1px solid var(--line)', width: '100%' }} />
           <div className="row" role="group" aria-label="Discount" style={{ background: 'var(--tile)', borderRadius: 14, padding: 4 }}>
             {([['none', 'No discount'], ['senior', 'Senior'], ['pwd', 'PWD']] as const).map(([k, l]) => (
-              <button key={k} className="grow" aria-pressed={disc === k} onClick={() => setDisc(k)} style={{ height: 40, borderRadius: 10, fontWeight: 600, background: disc === k ? 'var(--tile2)' : 'transparent' }}>{l}</button>
+              <button key={k} className="grow" aria-pressed={disc === k} disabled={parts.length > 0} onClick={() => setDisc(k)} style={{ height: 40, borderRadius: 10, fontWeight: 600, background: disc === k ? 'var(--tile2)' : 'transparent' }}>{l}</button>
             ))}
           </div>
           {disc !== 'none' && (
@@ -97,6 +118,13 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
                   <div className="row muted" style={{ justifyContent: 'space-between' }}><span>{disc === 'senior' ? 'Senior' : 'PWD'} 20% and VAT removed</span><span>−{peso(t.discount)}</span></div>
                 </>}
             <div className="row" style={{ justifyContent: 'space-between', fontSize: 24, fontWeight: 700, marginTop: 4 }}><span>Due</span><span>{peso(t.due)}</span></div>
+            {parts.map((p, i) => (
+              <div key={i} className="row" style={{ justifyContent: 'space-between' }}>
+                <span>Paid · {METHODS.find((m) => m.id === p.method)!.label}{p.reference ? ` ${p.reference}` : ''}</span>
+                <span className="row">−{peso(p.amount)}<button className="btn ghost" style={{ height: 28, padding: '0 6px', fontSize: 12 }} aria-label="Remove this payment" onClick={() => setParts(parts.filter((_, j) => j !== i))}>✕</button></span>
+              </div>
+            ))}
+            {parts.length > 0 && <div className="row" style={{ justifyContent: 'space-between', fontSize: 18, fontWeight: 700 }}><span>Left to pay</span><span>{peso(remaining)}</span></div>}
           </div>
         </section>
 
@@ -115,12 +143,14 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
           </div>
 
           {method === 'cash' && <>
-            <label className="f">Cash received<input className="fld" inputMode="decimal" style={{ fontSize: 28, height: 64 }} value={tendered} placeholder={(t.due / 100).toFixed(2)} onChange={(e) => setTendered(e.target.value)} /></label>
+            <label className="f">Cash received<input className="fld" inputMode="decimal" style={{ fontSize: 28, height: 64 }} value={tendered} placeholder={(remaining / 100).toFixed(2)} onChange={(e) => setTendered(e.target.value)} /></label>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
               {quick.map((v, i) => <button key={v} className="btn" onClick={() => setTendered((v / 100).toFixed(2))}>{i === 0 ? 'Exact' : peso(v).replace('.00', '')}</button>)}
             </div>
             <div className="row" style={{ justifyContent: 'space-between', padding: 14, borderRadius: 14, background: change >= 0 && tendered ? 'rgba(21,128,61,.26)' : 'var(--tile)', fontSize: 20 }}>
-              <span>Change</span><strong style={{ color: change >= 0 && tendered ? 'var(--ok)' : undefined }}>{tendered && !isNaN(change) && change >= 0 ? peso(change) : '—'}</strong>
+              {tendered && !isNaN(change) && change < 0
+                ? <><span>Short by {peso(-change)}</span><span className="muted small">Add the cash, then pay the rest another way</span></>
+                : <><span>Change</span><strong style={{ color: change >= 0 && tendered ? 'var(--ok)' : undefined }}>{tendered && !isNaN(change) && change >= 0 ? peso(change) : '—'}</strong></>}
             </div>
             <p className="muted small" style={{ margin: 0 }}>The cash drawer opens through the receipt printer when the receipt prints.</p>
           </>}
@@ -128,13 +158,14 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
           {(method === 'gcash_qr' || method === 'gcash_tap') && <>
             <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
               {method === 'gcash_qr' && <div style={{ width: 150, height: 150, borderRadius: 14, background: '#fff', color: '#333', display: 'grid', placeItems: 'center', textAlign: 'center', fontSize: 12, padding: 10 }}>[Your GCash for Business QR goes here]</div>}
-              <p className="grow muted" style={{ margin: 0 }}>{method === 'gcash_qr' ? 'Ask the customer to scan and pay ' : 'Ask the customer to tap their card or phone on the GCash device for '}<strong style={{ color: 'var(--ink)' }}>{peso(t.due)}</strong>. Then type the reference number from the GCash confirmation.</p>
+              <p className="grow muted" style={{ margin: 0 }}>{method === 'gcash_qr' ? 'Ask the customer to scan and pay ' : 'Ask the customer to tap their card or phone on the GCash device for '}<strong style={{ color: 'var(--ink)' }}>{peso(isNaN(typed) ? remaining : typed)}</strong>. Then type the reference number from the GCash confirmation.</p>
             </div>
+            <label className="f">Amount (leave blank for the full {peso(remaining)})<input className="fld" inputMode="decimal" value={amount} placeholder={(remaining / 100).toFixed(2)} onChange={(e) => setAmount(e.target.value)} /></label>
             <label className="f">GCash reference number<input className="fld" inputMode="numeric" value={ref} onChange={(e) => setRef(e.target.value.replace(/\D/g, ''))} /></label>
           </>}
 
           {method === 'stub' && <>
-            <p className="muted" style={{ margin: 0 }}>Collect the stub. It covers this order and is billed to iQOR.</p>
+            <p className="muted" style={{ margin: 0 }}>Collect the stub. It covers {parts.length ? 'the rest of this order' : 'this order'} ({peso(remaining)}) and is billed to iQOR.</p>
             <div className="row" style={{ flexWrap: 'wrap' }}>
               {s.stubColors.map((c) => <button key={c} className={'pill' + (stubColor === c ? ' on' : '')} aria-pressed={stubColor === c} onClick={() => setStubColor(c)}>{c}</button>)}
             </div>
@@ -143,7 +174,9 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
 
           <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 6 }}>
             {problems.length > 0 && <span className="muted small">Still needed: {problems.join(', ')}</span>}
-            <button className="btn primary big" disabled={problems.length > 0 || busy} onClick={pay}>{busy ? 'Saving…' : `Complete sale · ${peso(t.due)}`}</button>
+            {covers
+              ? <button className="btn primary big" disabled={problems.length > 0 || busy} onClick={pay}>{busy ? 'Saving…' : `Complete sale · ${peso(t.due)}`}</button>
+              : <button className="btn primary big" disabled={problems.length > 0 || applied <= 0} onClick={addPart}>Take {peso(applied)}, pay {peso(remaining - applied)} another way</button>}
           </div>
         </section>
       </div>
@@ -152,7 +185,9 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
 }
 
 function Receipt({ sale, outlet, onNext }: { sale: Sale; outlet: string; onNext: () => void }) {
-  const methodName = METHODS.find((m) => m.id === sale.method)?.label ?? sale.method;
+  const name = (m: PayMethod) => METHODS.find((x) => x.id === m)?.label ?? m;
+  const cashPart = sale.payments.find((p) => p.method === 'cash');
+  const changeGiven = cashPart?.tendered !== undefined ? cashPart.tendered - cashPart.amount : undefined;
   const body = (
     <div id="receipt">
       <div className="c"><strong>KUSINAKU</strong><br />{outlet}<br />Sale #{sale.no} · {sale.mode}<br />{new Date(sale.at).toLocaleString('en-PH')}</div>
@@ -164,10 +199,14 @@ function Receipt({ sale, outlet, onNext }: { sale: Sale; outlet: string; onNext:
       <div className="r"><span>VATable</span><span>{(sale.totals.vatableSales / 100).toFixed(2)}</span></div>
       <div className="r"><span>VAT</span><span>{(sale.totals.vat / 100).toFixed(2)}</span></div>
       <div className="r"><span>VAT-exempt</span><span>{(sale.totals.vatExemptSales / 100).toFixed(2)}</span></div>
-      <div className="r"><span>{methodName}</span><span>{((sale.tendered ?? sale.totals.due) / 100).toFixed(2)}</span></div>
-      {sale.tendered !== undefined && <div className="r"><span>Change</span><span>{((sale.tendered - sale.totals.due) / 100).toFixed(2)}</span></div>}
-      {sale.reference && <div>Ref: {sale.reference}</div>}
-      {sale.stub && <div>Stub: {sale.stub.color} #{sale.stub.serial}</div>}
+      {sale.payments.map((p, i) => (
+        <div key={i}>
+          <div className="r"><span>{name(p.method)}</span><span>{((p.tendered ?? p.amount) / 100).toFixed(2)}</span></div>
+          {p.reference && <div>Ref: {p.reference}</div>}
+          {p.stub && <div>Stub: {p.stub.color} #{p.stub.serial}</div>}
+        </div>
+      ))}
+      {changeGiven !== undefined && <div className="r"><span>Change</span><span>{(changeGiven / 100).toFixed(2)}</span></div>}
       <hr />
       <div className="c">This is not an official receipt.<br />Salamat!</div>
     </div>
@@ -177,7 +216,7 @@ function Receipt({ sale, outlet, onNext }: { sale: Sale; outlet: string; onNext:
       <div className="glass" style={{ width: 420, padding: 24, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', textAlign: 'center' }}>
         <div style={{ width: 72, height: 72, borderRadius: '50%', background: 'rgba(21,128,61,.26)', color: 'var(--ok)', display: 'grid', placeItems: 'center', fontSize: 34 }}>✓</div>
         <h2 style={{ fontSize: 26 }}>Sale #{sale.no} saved</h2>
-        {sale.tendered !== undefined && <div style={{ fontSize: 20 }}>Change <strong>{peso(sale.tendered - sale.totals.due)}</strong></div>}
+        {changeGiven !== undefined && <div style={{ fontSize: 20 }}>Change <strong>{peso(changeGiven)}</strong></div>}
         <div className="row" style={{ width: '100%' }}>
           <button className="btn grow" onClick={() => window.print()}>Print receipt</button>
           <button className="btn primary grow" onClick={onNext}>New order</button>

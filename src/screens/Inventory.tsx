@@ -51,7 +51,7 @@ function Stock() {
     }
   };
   const label = { count: 'Counted on hand', in: 'Quantity received', waste: 'Quantity wasted' }[action];
-  const typeName = { count: 'Count', in: 'Stock in', sale: 'Sale', waste: 'Waste' };
+  const typeName = { count: 'Count', in: 'Stock in', sale: 'Sale', waste: 'Waste', void: 'Void' };
 
   return (
     <div className="row" style={{ alignItems: 'stretch', gap: 14, flex: 1, minHeight: 0 }}>
