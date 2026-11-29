@@ -73,3 +73,20 @@ describe('who did it', () => {
     expect(sh).toMatchObject({ openedBy: 'Ana', closedBy: 'Sup' });
   });
 });
+
+describe('works without HTTPS', () => {
+  it('SHA-256 matches the standard test vectors', async () => {
+    const { sha256Hex } = await import('./sha256');
+    expect(sha256Hex('')).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
+    expect(sha256Hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    expect(sha256Hex('abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq')).toBe('248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1');
+    expect(sha256Hex('a'.repeat(1000))).toBe('41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3');
+  });
+  it('locks a name for a minute after 5 wrong PINs', async () => {
+    const { lockedFor } = await import('./auth');
+    const u = await createUser('Dani', 'cashier', '1234');
+    for (let i = 0; i < 5; i++) expect(await checkPin(u, '0000')).toBe(false);
+    expect(lockedFor(u.uid!)).toBeGreaterThan(50);
+    expect(await checkPin(u, '1234')).toBe(false); // even the right PIN waits
+  });
+});

@@ -7,6 +7,7 @@
  */
 import type { Tab } from './App';
 import { db, setActor, type Role, type User } from './db';
+import { sha256Hex } from './sha256';
 
 export const ROLE_NAMES: Record<Role, string> = { supervisor: 'Supervisor', cashier: 'Cashier', kitchen: 'Kitchen', auditor: 'iQOR auditor' };
 
@@ -26,10 +27,19 @@ const PERMS: Record<Role, Perm[]> = {
 };
 export const can = (u: User | null | undefined, p: Perm) => !!u && PERMS[u.role].includes(p);
 
+// Plain JS, not crypto.subtle: that only exists on HTTPS, and tablets also use plain http on port 8092.
 export async function hashPin(uid: string, pin: string): Promise<string> {
-  const data = new TextEncoder().encode(`${uid}:${pin}`);
-  const buf = await crypto.subtle.digest('SHA-256', data);
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return sha256Hex(`${uid}:${pin}`);
+}
+
+// randomUUID is also HTTPS-only.
+const newUid = () => globalThis.crypto?.randomUUID?.() ?? 'u-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+
+/** After 5 wrong PINs for a name, that name waits 60 seconds. Kept in memory on this tablet. */
+const misses = new Map<string, { n: number; until: number }>();
+export function lockedFor(uid: string): number {
+  const m = misses.get(uid);
+  return m && m.until > Date.now() ? Math.ceil((m.until - Date.now()) / 1000) : 0;
 }
 
 export const validPin = (pin: string) => /^\d{4,6}$/.test(pin);
@@ -38,7 +48,7 @@ export async function createUser(name: string, role: Role, pin: string): Promise
   if (!name.trim()) throw new Error('Enter a name');
   if (!validPin(pin)) throw new Error('The PIN must be 4 to 6 digits');
   if (await db.users.filter((u) => u.active && u.name.toLowerCase() === name.trim().toLowerCase()).count()) throw new Error(`${name.trim()} already exists`);
-  const uid = crypto.randomUUID();
+  const uid = newUid();
   const user: User = { uid, name: name.trim(), role, pinHash: await hashPin(uid, pin), active: true };
   user.id = await db.users.add(user);
   return user;
@@ -50,7 +60,12 @@ export async function setPin(user: User, pin: string) {
 }
 
 export async function checkPin(user: User, pin: string) {
-  return user.active && (await hashPin(user.uid!, pin)) === user.pinHash;
+  if (!user.active || lockedFor(user.uid!)) return false;
+  const ok = (await hashPin(user.uid!, pin)) === user.pinHash;
+  const m = misses.get(user.uid!) ?? { n: 0, until: 0 };
+  if (ok) misses.delete(user.uid!);
+  else { m.n++; if (m.n >= 5) { m.until = Date.now() + 60_000; m.n = 0; } misses.set(user.uid!, m); }
+  return ok;
 }
 
 /** Finds the active supervisor whose PIN this is, for approving a void. */

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { checkPin, createUser, ROLE_NAMES } from '../auth';
+import { checkPin, createUser, lockedFor, ROLE_NAMES } from '../auth';
 import { db, type User } from '../db';
 import { getSyncStatus, syncNow } from '../sync';
 import { useToast } from '../ui';
@@ -40,8 +40,10 @@ export default function Lock({ onSignIn }: { onSignIn: (u: User) => void }) {
 
   const enter = async () => {
     if (!who) return;
-    if (await checkPin(who, pin)) { onSignIn(who); setPin(''); }
-    else { toast({ text: 'Wrong PIN', bad: true }); setPin(''); }
+    if (await checkPin(who, pin)) { onSignIn(who); setPin(''); return; }
+    const wait = lockedFor(who.uid!);
+    toast({ text: wait ? `Too many wrong PINs. Try again in ${wait} seconds.` : 'Wrong PIN', bad: true });
+    setPin('');
   };
 
   if (!users.length) {
