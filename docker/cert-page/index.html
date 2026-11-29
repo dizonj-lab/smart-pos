@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart-PoS: trust this tablet</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; font: 16px/1.5 system-ui, sans-serif; color: #fff; background: #0E1016 radial-gradient(ellipse at 10% 20%, rgba(38,110,190,.6), transparent 55%) fixed; padding: 24px 16px; box-sizing: border-box; }
+  main { max-width: 640px; margin: 0 auto; background: rgba(22,23,27,.86); border: 1px solid rgba(255,255,255,.08); border-radius: 26px; padding: 24px; }
+  h1 { font-size: 24px; margin: 0 0 8px; } h2 { font-size: 18px; margin: 24px 0 8px; }
+  p, li { color: rgba(255,255,255,.8); } ol { padding-left: 20px; }
+  a.btn { display: inline-block; margin: 8px 8px 0 0; padding: 12px 22px; border-radius: 9999px; background: #3584E4; color: #fff; font-weight: 600; text-decoration: none; }
+  a.btn.alt { background: rgba(255,255,255,.12); }
+  code { background: rgba(255,255,255,.1); padding: 1px 6px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Set up this tablet for Smart-PoS</h1>
+  <p>Do this once per tablet. It lets the tablet open Smart-PoS over HTTPS, which the camera (Senior/PWD ID photos) and offline mode need.</p>
+  <a class="btn" href="/kusinaku-root.crt">1. Download the certificate</a>
+  <a class="btn alt" id="open" href="#">2. Open Smart-PoS</a>
+
+  <h2>Android (Chrome)</h2>
+  <ol>
+    <li>Tap <b>Download the certificate</b>.</li>
+    <li>Open <b>Settings → Security and privacy → More security settings → Encryption and credentials → Install a certificate → CA certificate</b> (names differ a little by brand; search Settings for "CA certificate").</li>
+    <li>Tap <b>Install anyway</b>, then pick <code>kusinaku-root.crt</code> from Downloads.</li>
+    <li>Come back here and tap <b>Open Smart-PoS</b>.</li>
+  </ol>
+
+  <h2>iPad (Safari)</h2>
+  <ol>
+    <li>Tap <b>Download the certificate</b>, then <b>Allow</b>.</li>
+    <li>Open <b>Settings → Profile Downloaded → Install</b> and enter the passcode.</li>
+    <li>Open <b>Settings → General → About → Certificate Trust Settings</b> and switch on <b>Caddy Local Authority</b>.</li>
+    <li>Come back here and tap <b>Open Smart-PoS</b>.</li>
+  </ol>
+
+  <p>The certificate only works for this Smart-PoS server on your Wi-Fi. To undo it, remove it in the same Settings screen.</p>
+</main>
+<script>
+  // HTTPS port defaults to 8093; change here if SMART_POS_HTTPS_PORT is set differently.
+  document.getElementById('open').href = 'https://' + location.hostname + ':8093/';
+</script>
+</body>
+</html>

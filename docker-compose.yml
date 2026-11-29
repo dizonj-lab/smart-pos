@@ -18,3 +18,20 @@ services:
     volumes:
       - ./data/sync:/data  # the database and its backups live here on Buddy's
     restart: unless-stopped
+
+  # HTTPS for the tablets (camera and offline mode need it). Set SMART_POS_HOST in .env to this
+  # computer's Wi-Fi address, e.g. SMART_POS_HOST=192.168.1.93. See "HTTPS" in the README.
+  https:
+    image: caddy:2.8.4-alpine
+    container_name: smart-pos-https
+    environment:
+      SMART_POS_HOST: ${SMART_POS_HOST:-127.0.0.1}
+    ports:
+      - "0.0.0.0:${SMART_POS_HTTPS_PORT:-8093}:443"  # the app over HTTPS
+      - "0.0.0.0:${SMART_POS_CERT_PORT:-8094}:80"    # page to download the certificate
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./docker/cert-page:/srv/cert:ro
+      - ./data/caddy:/data  # keeps the certificate authority, so tablets only trust it once
+    depends_on: [smart-pos]
+    restart: unless-stopped

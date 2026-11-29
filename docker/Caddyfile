@@ -1,0 +1,30 @@
+# HTTPS in front of the app, so tablets allow the camera (Senior/PWD ID photos) and offline mode.
+# Caddy runs its own small certificate authority (tls internal). Each tablet trusts its root
+# certificate once, from the page served on the plain-HTTP port below.
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+	# Tablets connect by IP address, which sends no server name, so say which certificate to use.
+	default_sni {$SMART_POS_HOST}
+}
+
+# The app over HTTPS. Container port 443 is published as SMART_POS_HTTPS_PORT (8093).
+https://{$SMART_POS_HOST}:443, https://localhost:443 {
+	tls internal
+	reverse_proxy smart-pos:80
+}
+
+# Certificate download page. Container port 80 is published as SMART_POS_CERT_PORT (8094).
+http://:80 {
+	handle /kusinaku-root.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-x509-ca-cert
+		file_server
+	}
+	handle {
+		root * /srv/cert
+		file_server
+	}
+}
