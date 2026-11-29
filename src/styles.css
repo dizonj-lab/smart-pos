@@ -131,3 +131,10 @@ td:first-child { border-radius: 12px 0 0 12px; } td:last-child { border-radius: 
 [data-look="aura"] .toast { border-radius: 9999px; background: rgba(22,23,27,.86); border-color: rgba(255,255,255,.08); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); }
 [data-look="aura"] .rail .logo { background: #000; border-color: rgba(255,255,255,.2); }
 [data-look="aura"] :focus-visible { outline-color: var(--a); }
+/* Tablets without blur, or with Reduce transparency on, get solid panels with the same layout. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  [data-look="aura"] .glass { background: rgba(28,29,34,.96); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  [data-look="aura"] .glass { background: rgba(28,29,34,.98); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
