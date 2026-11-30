@@ -3,6 +3,7 @@ import utakCsv from './data/utak-items.csv?raw';
 import { parseUtakItems } from './importUtak';
 import type { Tab } from './App';
 import type { Perm } from './auth';
+import { businessHours, DEFAULT_SHIFTS, type ShiftTemplate } from './shifts';
 import { businessDayOf, portions, type DiscountKind, type Line, type Totals, type VatMode } from './money';
 
 /** Fields every synced record carries. uid is the same on every tablet; updatedAt decides which edit wins. */
@@ -78,6 +79,8 @@ export interface Shift extends Synced {
   counted?: number; // cash counted at close
   expected?: number; // float plus cash sales at close
   note?: string;
+  shiftName?: string; // which shift this drawer is for, e.g. PM shift
+  shiftTemplate?: string;
   // Blind close: the cashier counts without seeing what the drawer should hold, then a second person counts too.
   count1?: number; count1By?: string;
   count2?: number; count2By?: string;
@@ -130,6 +133,8 @@ export interface Settings extends Synced {
   /** Pages and actions per role, set by a supervisor. Missing roles use the defaults in auth.ts. */
   access?: Partial<Record<Role, { tabs: Tab[]; perms: Perm[] }>>;
   roleNames?: Partial<Record<Role, string>>;
+  shifts?: ShiftTemplate[]; // named shifts with start and end times (default: PM shift 7 PM to 6 AM, Day shift 4 AM to 12 PM)
+  dayStartsWith?: string; // id of the shift that starts the business day
   billButtons?: boolean; // checkout shows +₱20 … +₱1,000 buttons that add up the cash handed over (default on)
   qrImage?: string; // the store's GCash for Business QR, as a small data URL (synced to every tablet)
   qrHeading?: string; // shown above the QR at checkout
@@ -262,7 +267,8 @@ export async function getSettings(): Promise<Settings> {
 
 export async function today(): Promise<string> {
   const s = await getSettings();
-  return businessDayOf(new Date(), s.dayStartHour, s.dayCloseHour);
+  const { startHour, closeHour } = businessHours(s.shifts ?? DEFAULT_SHIFTS, s.dayStartsWith);
+  return businessDayOf(new Date(), startHour, closeHour);
 }
 
 export async function onHand(itemId: number): Promise<number> {
@@ -414,10 +420,10 @@ async function openShiftIn() {
 }
 export const currentShift = () => openShiftIn();
 
-export async function openShift(float: number) {
+export async function openShift(float: number, template?: ShiftTemplate) {
   if (!Number.isInteger(float) || float < 0) throw new Error('Float must be zero or more');
   if (await currentShift()) throw new Error('A shift is already open');
-  return db.shifts.add({ day: await today(), openedAt: Date.now(), float });
+  return db.shifts.add({ day: await today(), openedAt: Date.now(), float, shiftName: template?.name, shiftTemplate: template?.id });
 }
 
 export interface ShiftSummary {

@@ -8,6 +8,7 @@ import type { Tab } from '../App';
 import type { Role } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { shrinkImage } from '../cash';
+import { businessHours, crossesMidnight, DEFAULT_SHIFTS, describeShift, validateShifts, type ShiftTemplate } from '../shifts';
 import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } from '../sync';
 import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
 
@@ -45,6 +46,7 @@ export default function SettingsScreen() {
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
             : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload the utak catalog</button></div>}
         </section>
+        <ShiftsPanel />
         <QrPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Closing the drawer</h2>
@@ -317,6 +319,56 @@ function QrPanel() {
       <label className="f">Instruction under the QR<input className="fld" defaultValue={s.qrNote ?? 'Scan with GCash, then show the cashier your receipt.'} onBlur={(e) => save({ qrNote: e.target.value.trim() })} /></label>
       <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.billButtons !== false} onChange={(e) => save({ billButtons: e.target.checked })} />
         <span><strong>Cash bill buttons</strong><div className="muted small">Tap +₱20 … +₱1,000 to add up the bills handed over (₱500 + ₱100 + ₱20 = ₱620). Off: the cashier types the amount, with quick Exact / ₱100 / ₱500 / ₱1,000 buttons.</div></span></label>
+    </section>
+  );
+}
+
+/** Shift names and hours (PM shift 7 PM to 6 AM, Day shift 4 AM to 12 PM, or anything else), and which one starts the business day. */
+function ShiftsPanel() {
+  const s = useSettings();
+  const toast = useToast();
+  const saved = s.shifts ?? DEFAULT_SHIFTS;
+  const [list, setList] = useState<ShiftTemplate[] | null>(null);
+  const rows = list ?? saved;
+  const first = s.dayStartsWith && rows.some((r) => r.id === s.dayStartsWith) ? s.dayStartsWith : rows[0]?.id;
+  const [firstId, setFirstId] = useState<string | undefined>(undefined);
+  const startsWith = firstId ?? first;
+  const set = (i: number, patch: Partial<ShiftTemplate>) => setList(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const hours = businessHours(rows, startsWith);
+  const h12 = (h: number) => `${((h + 11) % 12) + 1}:00 ${h < 12 ? 'AM' : 'PM'}`;
+  const dayText = hours.closeHour === 0 ? `a normal calendar day, from ${h12(hours.startHour)}` : `${h12(hours.startHour)} to ${h12(hours.closeHour)} the next day`;
+  const dirty = list !== null || firstId !== undefined;
+  const save = async () => {
+    const err = validateShifts(rows);
+    if (err) return toast({ text: err, bad: true });
+    const clean = rows.map((r) => ({ ...r, name: r.name.trim() }));
+    await db.settings.put({ ...s, shifts: clean, dayStartsWith: startsWith, dayStartHour: hours.startHour, dayCloseHour: hours.closeHour });
+    setList(null); setFirstId(undefined);
+    toast({ text: 'Shifts saved. New drawers use these names and hours.' });
+  };
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <h2 style={{ fontSize: 20 }}>Shifts and business day</h2>
+      <span className="muted small">Name each shift and set its hours. A shift can run past midnight, and shifts can overlap.</span>
+      {rows.map((r, i) => (
+        <div key={r.id} className="row" style={{ flexWrap: 'wrap', alignItems: 'flex-end', padding: '8px 10px', borderRadius: 14, background: 'var(--tile)' }}>
+          <label className="f grow" style={{ minWidth: 140 }}>Name<input className="fld" value={r.name} onChange={(e) => set(i, { name: e.target.value })} /></label>
+          <label className="f">Starts<input className="fld" type="time" style={{ width: 160 }} value={r.start} onChange={(e) => set(i, { start: e.target.value })} /></label>
+          <label className="f">Ends<input className="fld" type="time" style={{ width: 160 }} value={r.end} onChange={(e) => set(i, { end: e.target.value })} /></label>
+          {crossesMidnight(r) && <span className="chip" style={{ marginBottom: 12 }}>+1 day</span>}
+          <button className="btn ghost" aria-label={`Remove ${r.name}`} disabled={rows.length === 1} onClick={() => setList(rows.filter((_, j) => j !== i))}>Remove</button>
+          <span className="muted small" style={{ width: '100%' }}>{describeShift(r)}</span>
+        </div>
+      ))}
+      <button className="btn" onClick={() => setList([...rows, { id: 's' + Date.now().toString(36), name: 'New shift', start: '12:00', end: '20:00' }])}>+ Add a shift</button>
+      <label className="f">The business day starts with
+        <select className="fld" value={startsWith} onChange={(e) => setFirstId(e.target.value)}>{rows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>
+      </label>
+      <span className="muted small">Business day: {dayText}. Sales after midnight count for the day the first shift started, and reports use these hours for "yesterday".</span>
+      <div className="row">
+        <button className="btn primary grow" disabled={!dirty} onClick={save}>Save shifts</button>
+        {dirty && <button className="btn grow" onClick={() => { setList(null); setFirstId(undefined); }}>Cancel</button>}
+      </div>
     </section>
   );
 }

@@ -5,6 +5,7 @@ import { closeShift, countAll, currentShift, db, openShift, summarizeShift, type
 import { peso } from '../money';
 import { toCentavos, useItems, useSettings, useStock, useToast, useUser } from '../ui';
 import { PinPad } from './Lock';
+import { DEFAULT_SHIFTS, describeShift, suggestShift } from '../shifts';
 
 /** Opening float, cash count at close, and the end-of-night stock count. */
 export default function Shift() {
@@ -18,6 +19,10 @@ export default function Shift() {
   }, []);
   const lastClosed = useLiveQuery(async () => (await db.shifts.orderBy('id').reverse().filter((s) => !!s.closedAt).first()) ?? null, []);
   const [float, setFloat] = useState('1000');
+  const settings = useSettings();
+  const templates = settings.shifts ?? DEFAULT_SHIFTS;
+  const [pickId, setPickId] = useState<string | null>(null);
+  const picked = templates.find((t) => t.id === pickId) ?? suggestShift(templates, new Date());
 
   if (shift === undefined && summary === undefined) return null;
 
@@ -29,11 +34,17 @@ export default function Shift() {
           <section className="glass" style={{ width: 420, padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <h2 style={{ fontSize: 22 }}>Open a shift</h2>
             <p className="muted" style={{ margin: 0 }}>Count the starting cash (float) in the drawer. The register can take orders once the shift is open.</p>
+            <div className="f">Which shift
+              <div className="row" role="group" aria-label="Which shift" style={{ flexWrap: 'wrap' }}>
+                {templates.map((t) => <button key={t.id} className={'pill' + (picked?.id === t.id ? ' on' : '')} aria-pressed={picked?.id === t.id} onClick={() => setPickId(t.id)}>{t.name}</button>)}
+              </div>
+              {picked && <span className="muted small">{describeShift(picked)}</span>}
+            </div>
             <label className="f">Starting cash in the drawer (₱)<input className="fld" inputMode="decimal" value={float} onChange={(e) => setFloat(e.target.value)} /></label>
             <button className="btn primary big" onClick={async () => {
               const f = toCentavos(float || '0');
               if (isNaN(f)) return toast({ text: 'Enter the float like 1000 or 1000.50', bad: true });
-              try { await openShift(f); toast({ text: `Shift open with ${peso(f)} in the drawer` }); } catch (e) { toast({ text: (e as Error).message, bad: true }); }
+              try { await openShift(f, picked); toast({ text: `${picked?.name ?? 'Shift'} open with ${peso(f)} in the drawer` }); } catch (e) { toast({ text: (e as Error).message, bad: true }); }
             }}>Open shift</button>
           </section>
           {lastClosed && <LastShift s={lastClosed} />}
@@ -44,7 +55,7 @@ export default function Shift() {
 
   return (
     <>
-      <Head sub={`Shift open since ${new Date(shift.openedAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} · float ${peso(shift.float)}`} />
+      <Head sub={`${shift.shiftName ? shift.shiftName + ' · ' : ''}Shift open since ${new Date(shift.openedAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} · float ${peso(shift.float)}`} />
       <div className="row" style={{ alignItems: 'stretch', gap: 14, flex: 1, minHeight: 0 }}>
         {summary && <CloseDrawer summary={summary} />}
         <StockCount />
