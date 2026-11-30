@@ -271,6 +271,7 @@ function AboutVersion() {
         <button className="btn grow" onClick={check} disabled={state === 'checking'}>{state === 'checking' ? 'Checking…' : 'Check for update'}</button>
         {state === 'newer' && <button className="btn primary grow" onClick={applyUpdate}>Update now</button>}
       </div>
+      <a className="btn" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }} href="./#preview" target="_blank" rel="noreferrer">Preview on tablets and phones</a>
       {state === 'latest' && <span className="chip ok" style={{ alignSelf: 'flex-start' }}>This tablet has the latest version</span>}
       {state === 'offline' && <span className="chip warn" style={{ alignSelf: 'flex-start' }}>Could not reach the server. Try again on the Wi-Fi.</span>}
     </div>
