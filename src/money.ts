@@ -8,7 +8,11 @@ export interface Line {
   name: string;
   price: number; // centavos, VAT-inclusive for VAT outlets
   qty: number;
+  half?: boolean; // a half serving: its own price, and half a portion of stock
 }
+
+/** Portions of stock a line uses: a half serving is half a portion. */
+export const portions = (l: Pick<Line, 'qty' | 'half'>) => l.qty * (l.half ? 0.5 : 1);
 
 export interface Totals {
   gross: number; // sum of line prices

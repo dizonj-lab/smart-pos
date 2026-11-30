@@ -91,7 +91,7 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
       <div className="glass sheet">
         <section style={{ width: 300, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <h2 style={{ fontSize: 22 }}>Summary</h2>
-          {lines.map((l) => <div key={l.itemId} className="row" style={{ justifyContent: 'space-between' }}><span>{l.qty} × {l.name}</span><span>{peso(l.qty * l.price)}</span></div>)}
+          {lines.map((l, i) => <div key={i} className="row" style={{ justifyContent: 'space-between' }}><span>{l.qty} × {l.name}</span><span>{peso(l.qty * l.price)}</span></div>)}
           <hr style={{ border: 0, borderTop: '1px solid var(--line)', width: '100%' }} />
           <div className="row" role="group" aria-label="Discount" style={{ background: 'var(--tile)', borderRadius: 14, padding: 4 }}>
             {([['none', 'No discount'], ['senior', 'Senior'], ['pwd', 'PWD']] as const).map(([k, l]) => (
@@ -192,7 +192,7 @@ function Receipt({ sale, outlet, onNext }: { sale: Sale; outlet: string; onNext:
     <div id="receipt">
       <div className="c"><strong>KUSINAKU</strong><br />{outlet}<br />Sale #{sale.no} · {sale.mode}<br />{new Date(sale.at).toLocaleString('en-PH')}</div>
       <hr />
-      {sale.lines.map((l) => <div key={l.itemId} className="r"><span>{l.qty} {l.name}</span><span>{(l.qty * l.price / 100).toFixed(2)}</span></div>)}
+      {sale.lines.map((l, i) => <div key={i} className="r"><span>{l.qty} {l.name}</span><span>{(l.qty * l.price / 100).toFixed(2)}</span></div>)}
       <hr />
       {sale.discount !== 'none' && <div className="r"><span>{sale.discount === 'senior' ? 'Senior' : 'PWD'} disc.</span><span>-{(sale.totals.discount / 100).toFixed(2)}</span></div>}
       <div className="r"><strong>TOTAL</strong><strong>{(sale.totals.due / 100).toFixed(2)}</strong></div>
