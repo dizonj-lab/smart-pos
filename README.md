@@ -61,6 +61,26 @@ It shows the real app inside device frames at their true screen sizes: iPad Pro 
 "Side by side with" shows two devices at once (for example the cashier tablet and a phone),
 and "Start on" opens the sign-in screen or the attendance kiosk. The frames use the same data and sync as the tablets.
 
+## Local AI (Ask page)
+
+Typed questions on the Ask page are answered by AI models running on Buddy's itself, through Ollama
+(the `smart-pos-ai` container). Nothing leaves the building and it works without internet.
+
+- A small model (SLM, `qwen2.5:1.5b`, about 1 GB) answers quick lookups like "what sold best last night?" in a few seconds.
+- A larger model (LLM, `qwen2.5:7b`, about 4.7 GB) takes planning and reasoning questions: how much to cook, comparisons, "why".
+- Each question is routed automatically; if one model is not downloaded, the other answers.
+- The four quick buttons still work on the tablet with no AI at all.
+
+Set it up once on Buddy's:
+
+```
+sh ~/smart-pos/scripts/ai-setup.sh
+```
+
+The larger model needs about 8 GB of free memory. With less, put `LOCAL_LLM=qwen2.5:3b` in `.env` and run the script again.
+With an NVIDIA graphics card, uncomment the `deploy` block under `ollama` in `docker-compose.yml` for much faster answers.
+To use Claude in the cloud instead, set `AI_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in `.env`; `AI_PROVIDER=off` turns typed questions off.
+
 ## Run it in Docker
 
 ```

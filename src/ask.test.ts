@@ -84,3 +84,56 @@ describe('Ask: AI helper on the sync service', () => {
     expect(headers.get('anthropic-beta')).toContain('server-side-fallback-2026-07-01');
   });
 });
+
+describe('Ask: local models on Buddy\'s (Ollama)', () => {
+  // @ts-ignore plain JS service
+  const load = () => import('../server/ai.mjs');
+  const ollama = (models: string[], reply: (body: any) => Response) => {
+    const calls: any[] = [];
+    const f = async (u: string, init?: any) => {
+      if (u.endsWith('/api/tags')) return new Response(JSON.stringify({ models: models.map((name) => ({ name })) }));
+      const body = JSON.parse(init.body); calls.push(body);
+      if (!models.includes(body.model)) return new Response('{"error":"model not found"}', { status: 404 });
+      return reply(body);
+    };
+    return { f, calls };
+  };
+  const answer = (text: string) => () => new Response(JSON.stringify({ message: { role: 'assistant', content: text } }));
+
+  it('sends quick lookups to the small model and planning to the large one', async () => {
+    const { routeQuestion } = await load();
+    expect(routeQuestion('What sold best last night?')).toBe('slm');
+    expect(routeQuestion('How much adobo should we cook tonight?')).toBe('llm');
+    expect(routeQuestion('Why were sales down on Friday?')).toBe('llm');
+  });
+
+  it('gives the small model only the last 7 nights', async () => {
+    const { trimPack } = await load();
+    const t = trimPack(pack());
+    expect(t.nights).toHaveLength(7);
+    expect(Object.keys(t.dishes[0].perNight)).toHaveLength(7);
+  });
+
+  it('answers with the small model, and falls back to the large one if the small one is not downloaded', async () => {
+    const { makeLocalAi } = await load();
+    const a = ollama(['qwen2.5:1.5b', 'qwen2.5:7b'], answer('Adobo.'));
+    const ai = makeLocalAi({ url: 'http://o', fetch: a.f });
+    expect(await ai.ask('What sold best?', pack())).toEqual({ answer: 'Adobo.', model: 'qwen2.5:1.5b' });
+    expect(a.calls[0]).toMatchObject({ model: 'qwen2.5:1.5b', stream: false, options: { num_ctx: 4096 } });
+    expect(a.calls[0].messages[1].content).toContain('Question: What sold best?');
+    const b = ollama(['qwen2.5:7b'], answer('Adobo.'));
+    const ai2 = makeLocalAi({ url: 'http://o', fetch: b.f });
+    expect((await ai2.ask('What sold best?', pack())).model).toBe('qwen2.5:7b');
+    expect(await ai2.status()).toMatchObject({ ready: true, model: 'local: qwen2.5:7b' });
+  });
+
+  it('says what to do when the models are not there yet', async () => {
+    const { makeLocalAi, pickAi } = await load();
+    const ai = makeLocalAi({ url: 'http://o', fetch: ollama([], answer('x')).f });
+    expect(await ai.status()).toMatchObject({ ready: false });
+    await expect(ai.ask('hi', pack())).rejects.toThrow(/ai-setup\.sh/);
+    expect(pickAi({ AI_PROVIDER: 'off' })).toBeNull();
+    expect(pickAi({}).local).toBe(true);
+    expect(pickAi({ AI_PROVIDER: 'anthropic' })).toBeNull(); // no key
+  });
+});
