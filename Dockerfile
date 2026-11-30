@@ -4,6 +4,9 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# The commit being built, shown in the app (scripts/update.sh passes it).
+ARG GIT_SHA=""
+ENV GIT_SHA=$GIT_SHA
 RUN npm test && npm run build
 
 # Serve: small nginx image with the built files only.

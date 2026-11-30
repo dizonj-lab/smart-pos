@@ -11,6 +11,8 @@ import SettingsScreen from './screens/Settings';
 import Shift from './screens/Shift';
 import Menu from './screens/Menu';
 import Report from './screens/Report';
+import UpdateBanner from './UpdateBanner';
+import { describeBuild } from './version';
 import { Toast, ToastContext, UserContext, useSettings, type ToastMsg } from './ui';
 
 export type Tab = 'register' | 'menu' | 'inventory' | 'sales' | 'report' | 'shift' | 'attendance' | 'settings';
@@ -66,6 +68,8 @@ export default function App() {
     return (
       <ToastContext.Provider value={show}>
         {user === null && <Lock onSignIn={enter} onAttendance={() => { location.hash = 'attendance'; setKiosk(true); }} />}
+        <UpdateBanner idle />
+        <div className="muted" style={{ position: 'fixed', bottom: 8, right: 12, fontSize: 11 }}>{describeBuild()}</div>
         {toast && <Toast msg={toast} />}
       </ToastContext.Provider>
     );
@@ -102,6 +106,7 @@ export default function App() {
           {tab === 'settings' && <SettingsScreen />}
         </div>
       </div>
+      <UpdateBanner idle={false} />
       {toast && <Toast msg={toast} />}
     </UserContext.Provider>
     </ToastContext.Provider>
