@@ -57,6 +57,7 @@ export interface Sale extends Synced {
   shiftId?: number;
   by?: string; // who rang it up
   voidBy?: string; // supervisor who approved the void
+  servedAt?: number; // when the kitchen marked the order done
 }
 
 export interface Shift extends Synced {
