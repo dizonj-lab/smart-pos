@@ -5,6 +5,7 @@ import { peso } from '../money';
 import { buildReport, dayLabel, METHOD_NAMES, subject, toCsv, toText } from '../report';
 import { useSettings, useToast } from '../ui';
 import CashCheckPanel from './CashCheck';
+import { linksOf, reportEmails } from '../principals';
 import LossCheckPanel from './LossCheck';
 
 /** The daily report for iQOR: gross sales, menu plan, refills and inventory, ready to email. */
@@ -29,7 +30,7 @@ export default function Report() {
     } catch (e) { if ((e as Error).name !== 'AbortError') toast({ text: (e as Error).message, bad: true }); }
   };
   const email = () => {
-    const to = s.iqorEmail ?? '';
+    const to = reportEmails(linksOf(s)).join(',');
     location.href = `mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent(subject(r))}&body=${encodeURIComponent(toText(r))}`;
   };
   const download = () => {
@@ -53,7 +54,7 @@ export default function Report() {
           <button className="btn ghost" style={{ width: 44, padding: 0, border: 0 }} aria-label="Next day" disabled={day >= base} onClick={() => setDay(addDays(day, 1))}>›</button>
         </div>
         <button className="btn" onClick={download}>Download CSV</button>
-        <button className="btn" onClick={email} title={s.iqorEmail ? `To ${s.iqorEmail}` : 'Set the iQOR email in Settings'}>Email</button>
+        <button className="btn" onClick={email} title={reportEmails(linksOf(s)).length ? `To ${reportEmails(linksOf(s)).join(', ')}` : 'Set a principal report email in Settings › Principals'}>Email</button>
         <button className="btn primary" onClick={share}>Share report</button>
       </div>
 

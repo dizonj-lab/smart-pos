@@ -8,6 +8,7 @@ import type { Tab } from '../App';
 import type { Role } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { shrinkImage } from '../cash';
+import { activeLinks, endLink, join, linksOf, makeInvite, parseInvite, SHARE_TEXT, type PrincipalProfile, type Share } from '../principals';
 import { createPortal } from 'react-dom';
 import { ReceiptBody, receiptOf, SAMPLE_SALE, type ReceiptConfig } from '../receipt';
 import { businessHours, crossesMidnight, DEFAULT_SHIFTS, describeShift, validateShifts, type ShiftTemplate } from '../shifts';
@@ -38,7 +39,6 @@ export default function SettingsScreen() {
         </section>
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>iQOR, meal stubs and devices</h2>
-          <label className="f">iQOR email for the daily report<input className="fld" type="email" inputMode="email" placeholder="name@iqor.com" defaultValue={s.iqorEmail ?? ''} onBlur={(e) => save({ iqorEmail: e.target.value.trim() })} /></label>
           <label className="f">Stub colors (comma separated, set by iQOR)<input className="fld" defaultValue={s.stubColors.join(', ')} onBlur={(e) => save({ stubColors: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></label>
           <p className="muted small" style={{ margin: 0 }}>Receipts print on 80 mm paper through the browser's print dialog. The cash drawer is cabled to the printer, so it opens when the printer is set to kick the drawer on each print. Direct Bluetooth printing comes in a later build.</p>
           <h2 style={{ fontSize: 20, marginTop: 8 }}>About this app</h2>
@@ -48,6 +48,7 @@ export default function SettingsScreen() {
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
             : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload the utak catalog</button></div>}
         </section>
+        <PrincipalsPanel />
         <ReceiptPanel />
         <ShiftsPanel />
         <QrPanel />
@@ -426,5 +427,92 @@ function ReceiptPanel() {
       </div>
       {printing && createPortal(<ReceiptBody sale={{ ...SAMPLE_SALE, at: Date.now() }} settings={s} shiftName="PM shift" printable />, document.body)}
     </section>
+  );
+}
+
+/** The principals this store serves (iQOR today, others later): join with an invite code, consent, end a link. */
+function PrincipalsPanel() {
+  const s = useSettings();
+  const me = useUser();
+  const toast = useToast();
+  const links = linksOf(s);
+  const [code, setCode] = useState('');
+  const [offer, setOffer] = useState<PrincipalProfile | null>(null);
+  const [ending, setEnding] = useState<string | null>(null);
+  const [maker, setMaker] = useState(false);
+  const saveLinks = (principals: typeof links) => db.settings.put({ ...s, principals });
+  const check = () => { try { setOffer(parseInvite(code)); } catch (e) { toast({ text: (e as Error).message, bad: true }); } };
+  const agree = async () => {
+    if (!offer) return;
+    await saveLinks(join(links, offer, me?.name));
+    toast({ text: `${s.outlet} is now managed by ${offer.name}` });
+    setOffer(null); setCode('');
+  };
+  const setEmail = (key: string, email: string) => saveLinks(links.map((l) => (l.key === key ? { ...l, reportEmail: email || undefined } : l)));
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, gridColumn: '1 / -1' }}>
+      <h2 style={{ fontSize: 20 }}>Principals</h2>
+      <span className="muted small">The companies this store serves. Each one sees only what it was given consent for. Today iQOR; more principals join with their own invite code, no app update needed.</span>
+      {links.map((l) => (
+        <div key={l.key} style={{ padding: '10px 12px', borderRadius: 14, background: 'var(--tile)', display: 'flex', flexDirection: 'column', gap: 6, opacity: l.status === 'ended' ? 0.6 : 1 }}>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <strong style={{ fontSize: 17 }}>{l.name}</strong>
+            <span className={'chip ' + (l.status === 'managed' ? 'ok' : '')}>{l.status === 'managed' ? 'Managed' : 'Link ended'}</span>
+          </div>
+          <span className="muted small">Shares: {l.shares.map((x) => SHARE_TEXT[x]).join(' · ')}</span>
+          <span className="muted small">{l.joinedAt ? `Consent by ${l.joinedBy ?? 'owner'} on ${new Date(l.joinedAt).toLocaleDateString('en-PH', { dateStyle: 'medium' })} · terms v${l.termsVersion}` : 'Set up before consent was recorded · join again with the code to record it'}{l.endedAt ? ` · ended ${new Date(l.endedAt).toLocaleDateString('en-PH', { dateStyle: 'medium' })}` : ''}</span>
+          {l.status === 'managed' && <div className="row" style={{ alignItems: 'flex-end' }}>
+            <label className="f grow">Daily report email<input className="fld" type="email" inputMode="email" placeholder="name@company.com" defaultValue={l.reportEmail ?? ''} onBlur={(e) => setEmail(l.key, e.target.value.trim())} /></label>
+            {ending === l.key
+              ? <><button className="btn" onClick={() => setEnding(null)}>Keep</button><button className="btn" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await saveLinks(endLink(links, l.key, me?.name)); setEnding(null); toast({ text: `Link with ${l.name} ended. Nothing more is shared.` }); }}>End link</button></>
+              : <button className="btn ghost" onClick={() => setEnding(l.key)}>End link…</button>}
+          </div>}
+        </div>
+      ))}
+      <div className="row" style={{ alignItems: 'flex-end' }}>
+        <label className="f grow">Join a principal with an invite code<input className="fld" placeholder="For example IQOR-PH" value={code} onChange={(e) => { setCode(e.target.value); setOffer(null); }} /></label>
+        <button className="btn primary" disabled={!code.trim()} onClick={check}>Check code</button>
+      </div>
+      {offer && (
+        <div style={{ padding: 14, borderRadius: 14, border: '1px solid var(--a)', background: 'var(--chipbg)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <strong style={{ fontSize: 17 }}>{offer.name} wants to manage {s.outlet}</strong>
+          <span>They will see:</span>
+          <ul style={{ margin: 0, paddingLeft: 20 }}>{offer.shares.map((x) => <li key={x}>{SHARE_TEXT[x]}</li>)}</ul>
+          <span className="muted small">Nothing else is shared. You can end the link at any time in Settings. Terms version {offer.termsVersion}.</span>
+          <div className="row">
+            <button className="btn grow" onClick={() => setOffer(null)}>Not now</button>
+            <button className="btn primary grow" onClick={agree}>I agree for {s.outlet}</button>
+          </div>
+        </div>
+      )}
+      <button className="btn ghost" style={{ alignSelf: 'flex-start' }} aria-expanded={maker} onClick={() => setMaker(!maker)}>{maker ? 'Hide' : 'For principals:'} make an invite code</button>
+      {maker && <InviteMaker />}
+      {activeLinks(links).length === 0 && <span className="chip warn" style={{ alignSelf: 'flex-start' }}>No principal manages this store right now.</span>}
+    </section>
+  );
+}
+
+/** For a principal's admin: build the invite code their concessionaires type in. */
+function InviteMaker() {
+  const toast = useToast();
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [shares, setShares] = useState<Share[]>(['sales', 'menu']);
+  const key = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const code = name.trim() && shares.length ? makeInvite({ key, name: name.trim(), reportEmail: email.trim() || undefined, shares, termsVersion: 1 }) : '';
+  return (
+    <div style={{ padding: 12, borderRadius: 14, background: 'var(--tile)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div className="row">
+        <label className="f grow">Principal name<input className="fld" value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="f grow">Report email<input className="fld" type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+        {(Object.keys(SHARE_TEXT) as Share[]).map((x) => (
+          <label key={x} className="row" style={{ gap: 8 }}><input type="checkbox" style={{ width: 20, height: 20 }} checked={shares.includes(x)} onChange={(e) => setShares(e.target.checked ? [...shares, x] : shares.filter((y) => y !== x))} />{SHARE_TEXT[x]}</label>
+        ))}
+      </div>
+      {code && <div className="row"><code className="grow" style={{ wordBreak: 'break-all', fontSize: 12, padding: 8, borderRadius: 8, background: 'rgba(0,0,0,.25)' }}>{code}</code>
+        <button className="btn" onClick={async () => { try { await navigator.clipboard.writeText(code); toast({ text: 'Invite code copied' }); } catch { toast({ text: 'Copy the code by hand', bad: true }); } }}>Copy</button></div>}
+    </div>
   );
 }
