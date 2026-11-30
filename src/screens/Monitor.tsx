@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, today } from '../db';
 import { peso } from '../money';
+import { useSettings } from '../ui';
+import { DEFAULT_SHIFTS, describeShift } from '../shifts';
 import { buildMonitor, hourLabel, preset, type Group, type Kpis, type Range } from '../monitor';
 
 type Preset = 'tonight' | 'yesterday' | '7d' | '8w' | '6m' | 'custom';
@@ -16,9 +18,12 @@ export default function Monitor() {
   const [p, setP] = useState<Preset>('tonight');
   const [group, setGroup] = useState<Group>('hour');
   const [custom, setCustom] = useState<Range>({ from: '', to: '' });
+  const [shift, setShift] = useState('');
+  const shifts = useSettings().shifts ?? DEFAULT_SHIFTS;
   useEffect(() => { today().then((d) => { setNight(d); setCustom({ from: d, to: d }); }); }, []);
 
-  const range: Range | null = !night ? null : p === 'custom' ? (custom.from && custom.to && custom.from <= custom.to ? custom : null) : preset(p, night);
+  const base: Range | null = !night ? null : p === 'custom' ? (custom.from && custom.to && custom.from <= custom.to ? custom : null) : preset(p, night);
+  const range: Range | null = base && shift ? { ...base, shift } : base;
   const m = useLiveQuery(async () => { if (!range) return undefined; await Promise.all([db.sales.count(), db.moves.count(), db.menus.count()]); return buildMonitor(range, group, night); }, [JSON.stringify(range), group, night]);
 
   const pick = (x: Preset) => { setP(x); if (x !== 'custom') setGroup(best[x]); };
@@ -35,6 +40,12 @@ export default function Monitor() {
         <div className="row" style={{ flexWrap: 'wrap', gap: 8 }} role="group" aria-label="Range">
           {PRESETS.map(([k, l]) => <button key={k} className={'btn' + (p === k ? ' primary' : '')} aria-pressed={p === k} onClick={() => pick(k)}>{l}</button>)}
         </div>
+        {shifts.length > 1 && (
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }} role="group" aria-label="Shift">
+            <button className={'btn' + (!shift ? ' primary' : '')} aria-pressed={!shift} onClick={() => setShift('')}>All shifts</button>
+            {shifts.map((t) => <button key={t.id} className={'btn' + (shift === t.id ? ' primary' : '')} aria-pressed={shift === t.id} title={describeShift(t)} onClick={() => setShift(t.id)}>{t.name}</button>)}
+          </div>
+        )}
         {p === 'custom' && (
           <div className="row" style={{ flexWrap: 'wrap', alignItems: 'flex-end', gap: 10 }}>
             <label className="f">From night of<input type="date" className="fld" value={custom.from} max={night} onChange={(e) => setCustom({ ...custom, from: e.target.value })} /></label>
@@ -49,9 +60,9 @@ export default function Monitor() {
       {m && (
         <>
           <section className="row" style={{ gap: 10, flexWrap: 'wrap' }} aria-label="Totals">
-            <Kpi label="Gross sales" value={peso(m.kpi.gross)} now={m.kpi.gross} before={m.prev.gross} />
-            <Kpi label="Orders" value={String(m.kpi.orders)} now={m.kpi.orders} before={m.prev.orders} />
-            <Kpi label="Average order" value={peso(m.kpi.avg)} now={m.kpi.avg} before={m.prev.avg} />
+            <Kpi label="Gross sales" value={peso(m.kpi.gross)} now={m.kpi.gross} before={m.prev.gross} live={m.range.to >= night} />
+            <Kpi label="Orders" value={String(m.kpi.orders)} now={m.kpi.orders} before={m.prev.orders} live={m.range.to >= night} />
+            <Kpi label="Average order" value={peso(m.kpi.avg)} now={m.kpi.avg} before={m.prev.avg} live={m.range.to >= night} />
             <Kpi label="Busiest hour" value={busy(m.kpi)} sub={m.prev.busiestHour === null ? undefined : `was ${busy(m.prev)}`} />
           </section>
 
@@ -100,11 +111,11 @@ const busy = (k: Kpis) => (k.busiestHour === null ? '—' : `${hourLabel(k.busie
 const short = (c: number) => (c >= 100_000_00 ? `₱${(c / 100_000_00).toFixed(1)}M` : c >= 1_000_00 ? `₱${(c / 1_000_00).toFixed(1)}k` : `₱${Math.round(c / 100)}`);
 function Sw({ c }: { c: string }) { return <span style={{ display: 'inline-block', width: 12, height: 12, borderRadius: 3, background: c, verticalAlign: 'middle' }} />; }
 
-function Kpi({ label, value, now, before, sub }: { label: string; value: string; now?: number; before?: number; sub?: string }) {
+function Kpi({ label, value, now, before, sub, live }: { label: string; value: string; now?: number; before?: number; sub?: string; live?: boolean }) {
   let delta: string | undefined; let color: string | undefined;
   if (now !== undefined && before !== undefined) {
     if (!before) delta = now ? 'new' : 'no change';
-    else { const pct = Math.round(((now - before) / before) * 100); delta = `${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct)}% vs before`; color = pct >= 0 ? 'var(--ok)' : 'var(--bad)'; }
+    else { const pct = Math.round(((now - before) / before) * 100); delta = `${pct >= 0 ? '▲' : '▼'} ${Math.abs(pct)}% vs ${live ? 'same time before' : 'before'}`; color = pct > 0 ? 'var(--ok)' : pct < 0 ? 'var(--bad)' : undefined; }
   }
   return (
     <div className="glass" style={{ padding: '10px 14px', flex: '1 1 160px', display: 'flex', flexDirection: 'column' }}>

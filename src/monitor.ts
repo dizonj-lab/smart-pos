@@ -5,11 +5,13 @@
  */
 import { addDays, db, getSettings, onHandAll, type Sale } from './db';
 import { portions } from './money';
+import { businessHours, DEFAULT_SHIFTS } from './shifts';
 
 export const hourLabel = (h: number) => `${((h + 11) % 12) + 1} ${h < 12 ? 'AM' : 'PM'}`;
 
 export type Group = 'hour' | 'day' | 'week' | 'month';
-export interface Range { from: string; to: string; fromHour?: number; toHour?: number } // business days, inclusive
+/** Business days, inclusive. Optional clock window each night, and optional shift (template id, or 'none' for drawers opened without one). */
+export interface Range { from: string; to: string; fromHour?: number; toHour?: number; shift?: string }
 export interface Kpis { gross: number; orders: number; avg: number; busiestHour: number | null }
 export interface Bar { key: string; label: string; value: number; prev?: number }
 export interface MenuRow { itemId: number; name: string; sold: number; left: number | null; sales: number }
@@ -48,19 +50,25 @@ export function kpis(sales: Sale[]): Kpis {
 
 async function salesIn(r: Range, open: number): Promise<Sale[]> {
   const all = await db.sales.where('day').between(r.from, r.to, true, true).toArray();
-  return all.filter((s) => s.status !== 'void' && inWindow(new Date(s.at).getHours(), r, open));
+  let tpl: Map<number, string | undefined> | null = null;
+  if (r.shift) tpl = new Map((await db.shifts.where('day').between(r.from, r.to, true, true).toArray()).map((x) => [x.id!, x.shiftTemplate]));
+  return all.filter((s) => s.status !== 'void' && inWindow(new Date(s.at).getHours(), r, open)
+    && (!tpl || (tpl.get(s.shiftId ?? -1) ?? 'none') === r.shift));
 }
 
-export async function buildMonitor(range: Range, group: Group, tonight: string): Promise<Monitor> {
+export async function buildMonitor(range: Range, group: Group, tonight: string, now = Date.now()): Promise<Monitor> {
   const st = await getSettings();
-  const open = st.dayStartHour, close = st.dayCloseHour;
+  const { startHour: open, closeHour: close } = businessHours(st.shifts ?? DEFAULT_SHIFTS, st.dayStartsWith);
   const prevRange = previous(range);
-  const [cur, old] = await Promise.all([salesIn(range, open), salesIn(prevRange, open)]);
+  const [cur, before] = await Promise.all([salesIn(range, open), salesIn(prevRange, open)]);
+  // A range that ends tonight is still running: compare with the period before only up to the same time.
+  const shiftMs = (daysBetween(range.from, range.to) + 1) * 86_400_000;
+  const old = range.to >= tonight ? before.filter((s) => s.at + shiftMs <= now) : before;
   const sum = (list: Sale[], key: (s: Sale) => string) => { const m = new Map<string, number>(); for (const s of list) m.set(key(s), (m.get(key(s)) ?? 0) + s.totals.due); return m; };
 
   let bars: Bar[] = [];
   if (group === 'hour') {
-    const a = sum(cur, (s) => String(new Date(s.at).getHours())), b = sum(old, (s) => String(new Date(s.at).getHours()));
+    const a = sum(cur, (s) => String(new Date(s.at).getHours())), b = sum(before, (s) => String(new Date(s.at).getHours()));
     const span = ((close - open + 24) % 24) || 24;
     for (let i = 0; i < span; i++) { const h = (open + i) % 24; if (!inWindow(h, range, open)) continue; bars.push({ key: String(h), label: hourLabel(h), value: a.get(String(h)) ?? 0, prev: b.get(String(h)) ?? 0 }); }
   } else {

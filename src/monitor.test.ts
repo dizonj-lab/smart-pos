@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { addDays, addToMenu, db, openShift, recordSale, resetAll, seedIfEmpty, today } from './db';
+import { addDays, addToMenu, closeShift, currentShift, db, openShift, recordSale, resetAll, seedIfEmpty, today } from './db';
 import { buildMonitor, inWindow, kpis, preset, previous, weekOf } from './monitor';
 import { computeTotals, type Line } from './money';
+import { DEFAULT_SHIFTS } from './shifts';
 
 const item = async (name: string) => (await db.items.filter((i) => i.name === name).first())!;
 async function sellAt(name: string, qty: number, day: string, hour: number, half = false) {
@@ -62,5 +63,19 @@ describe('sales monitor', () => {
     expect(m.bars[6].value).toBe(late);
     expect(m.bars[5].value).toBe(y);
     expect(kpis([]).busiestHour).toBeNull();
+  });
+
+  it('filters by shift', async () => {
+    const night = await today();
+    const pm = await sellAt('Pork Adobo', 1, night, 21); // drawer opened with no shift picked
+    const open = await currentShift();
+    await db.shifts.update(open!.id!, { shiftTemplate: 'pm', shiftName: 'PM shift' });
+    await closeShift(0);
+    await openShift(0, DEFAULT_SHIFTS[1]);
+    const day = await sellAt('Pork Adobo', 2, night, 5);
+    const all = await buildMonitor(preset('tonight', night), 'hour', night);
+    expect(all.kpi.gross).toBe(pm + day);
+    expect((await buildMonitor({ ...preset('tonight', night), shift: 'day' }, 'hour', night)).kpi.gross).toBe(day);
+    expect((await buildMonitor({ ...preset('tonight', night), shift: 'pm' }, 'hour', night)).kpi.gross).toBe(pm);
   });
 });
