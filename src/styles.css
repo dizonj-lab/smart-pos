@@ -90,7 +90,12 @@ td:first-child { border-radius: 12px 0 0 12px; } td:last-child { border-radius: 
   #root { display: none; }
   #receipt { display: block; width: 72mm; margin: 0 4mm; font: 12px/1.35 ui-monospace, monospace; color: #000; }
   #receipt .c { text-align: center; } #receipt .r { display: flex; justify-content: space-between; } #receipt hr { border: 0; border-top: 1px dashed #000; }
+  #receipt.paper58 { width: 48mm; margin: 0 5mm; font-size: 10.5px; }
 }
+/* On-screen receipt preview (Settings › Receipt): white paper at roughly printed width. */
+.receipt-preview { background: #fff; color: #111; border-radius: 6px; padding: 14px 12px; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace; box-shadow: 0 10px 30px rgba(0,0,0,.35); width: 290px; box-sizing: border-box; }
+.receipt-preview.paper58 { width: 210px; font-size: 11px; }
+.receipt-preview .c { text-align: center; } .receipt-preview .r { display: flex; justify-content: space-between; gap: 8px; } .receipt-preview hr { border: 0; border-top: 1px dashed #111; margin: 6px 0; }
 
 /* ---------- Aura Glass look ----------
  * Ported from the Aura Glass GNOME theme (github.com/DevWebeloper/aura-glass, MIT):

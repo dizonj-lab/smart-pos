@@ -41,7 +41,8 @@ describe('sales monitor', () => {
     const a = await sellAt('Pork Adobo', 2, night, 21);
     const b = await sellAt('Pork Adobo', 1, night, 1, true);
     const c = await sellAt('Pork Adobo', 1, addDays(night, -1), 21);
-    const m = await buildMonitor(preset('tonight', night), 'hour', night);
+    // Pretend the night is over, so the result does not depend on what time the tests run.
+    const m = await buildMonitor(preset('tonight', night), 'hour', night, new Date(addDays(night, 1) + 'T12:00:00').getTime());
     expect(m.kpi).toEqual({ gross: a + b, orders: 2, avg: Math.round((a + b) / 2), busiestHour: 21 });
     expect(m.prev.gross).toBe(c);
     expect(m.bars[0].label).toBe('7 PM');
