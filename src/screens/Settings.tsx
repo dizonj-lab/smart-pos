@@ -7,6 +7,7 @@ import { createUser, DEFAULT_ROLE_NAMES, permsFor, ROLE_NAMES, ROLES, setPin, ta
 import type { Tab } from '../App';
 import type { Role } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { shrinkImage } from '../cash';
 import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } from '../sync';
 import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
 
@@ -44,6 +45,7 @@ export default function SettingsScreen() {
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
             : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload the utak catalog</button></div>}
         </section>
+        <QrPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Closing the drawer</h2>
           <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.blindCount ?? true} onChange={(e) => save({ blindCount: e.target.checked })} />
@@ -282,5 +284,39 @@ function AboutVersion() {
       {state === 'latest' && <span className="chip ok" style={{ alignSelf: 'flex-start' }}>This tablet has the latest version</span>}
       {state === 'offline' && <span className="chip warn" style={{ alignSelf: 'flex-start' }}>Could not reach the server. Try again on the Wi-Fi.</span>}
     </div>
+  );
+}
+
+/** GCash QR image and texts shown at checkout, and the optional cash bill buttons. Synced to every tablet. */
+function QrPanel() {
+  const s = useSettings();
+  const toast = useToast();
+  const save = (patch: Partial<typeof s>) => db.settings.put({ ...s, ...patch });
+  const upload = async (f?: File) => {
+    if (!f) return;
+    if (!f.type.startsWith('image/')) return toast({ text: 'Pick a PNG or JPG image of the QR', bad: true });
+    try { await save({ qrImage: await shrinkImage(f) }); toast({ text: 'QR saved. It shows at checkout on every tablet.' }); }
+    catch { toast({ text: 'Could not read that image', bad: true }); }
+  };
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <h2 style={{ fontSize: 20 }}>GCash QR and cash buttons</h2>
+      <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
+        {s.qrImage
+          ? <img src={s.qrImage} alt="Store GCash QR" style={{ width: 120, height: 120, borderRadius: 12, background: '#fff', padding: 6, objectFit: 'contain', imageRendering: 'pixelated' }} />
+          : <div style={{ width: 120, height: 120, borderRadius: 12, border: '1.5px dashed var(--line)', display: 'grid', placeItems: 'center', textAlign: 'center', fontSize: 12, padding: 8 }} className="muted">No QR yet</div>}
+        <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <span className="muted small">The same QR as on your counter stand, from GCash for Business. Customers scan it at checkout, on the cashier tablet or a phone.</span>
+          <div className="row">
+            <label className="btn primary" style={{ display: 'inline-flex', alignItems: 'center' }}>Upload QR<input type="file" accept="image/*" style={{ display: 'none' }} onChange={(e) => upload(e.target.files?.[0])} /></label>
+            {s.qrImage && <button className="btn" onClick={() => save({ qrImage: undefined })}>Remove</button>}
+          </div>
+        </div>
+      </div>
+      <label className="f">Heading above the QR<input className="fld" defaultValue={s.qrHeading ?? 'Pay with GCash'} onBlur={(e) => save({ qrHeading: e.target.value.trim() })} /></label>
+      <label className="f">Instruction under the QR<input className="fld" defaultValue={s.qrNote ?? 'Scan with GCash, then show the cashier your receipt.'} onBlur={(e) => save({ qrNote: e.target.value.trim() })} /></label>
+      <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.billButtons !== false} onChange={(e) => save({ billButtons: e.target.checked })} />
+        <span><strong>Cash bill buttons</strong><div className="muted small">Tap +₱20 … +₱1,000 to add up the bills handed over (₱500 + ₱100 + ₱20 = ₱620). Off: the cashier types the amount, with quick Exact / ₱100 / ₱500 / ₱1,000 buttons.</div></span></label>
+    </section>
   );
 }
