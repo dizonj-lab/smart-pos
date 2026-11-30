@@ -53,6 +53,14 @@ Why this was needed: tablets kept running the old build until someone reloaded, 
 could be cached by the browser. Now `/`, `index.html`, `sw.js` and `version.json` are never cached,
 and each build installs a fresh offline cache.
 
+## Device preview (tablet and phone simulator)
+
+Open `http://<Buddy's address>:8092/#preview` on any computer (or Settings › About this app › Preview on tablets and phones).
+It shows the real app inside device frames at their true screen sizes: iPad Pro 11", iPad (10th gen),
+10" and 8" Android tablets, iPhone and Android phones, in landscape or portrait, at Fit, 50%, 75% or 100%.
+"Side by side with" shows two devices at once (for example the cashier tablet and a phone),
+and "Start on" opens the sign-in screen or the attendance kiosk. The frames use the same data and sync as the tablets.
+
 ## Run it in Docker
 
 ```
