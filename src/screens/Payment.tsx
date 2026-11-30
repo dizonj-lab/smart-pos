@@ -14,10 +14,10 @@ const METHODS: { id: PayMethod; label: string; sub: string }[] = [
   { id: 'stub', label: 'Meal stub', sub: 'Billed to iQOR' },
 ];
 
-export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[]; mode: 'Dine-in' | 'Take-out'; onClose: () => void; onDone: () => void }) {
+export default function Payment({ lines, mode, onClose, onDone, onSaved, prefer = 'cash' }: { lines: Line[]; mode: 'Dine-in' | 'Take-out'; onClose: () => void; onDone: () => void; onSaved?: (sale: Sale) => void; prefer?: PayMethod }) {
   const s = useSettings();
   const toast = useToast();
-  const [method, setMethod] = useState<PayMethod>('cash');
+  const [method, setMethod] = useState<PayMethod>(prefer);
   const [disc, setDisc] = useState<DiscountKind>('none');
   const [idName, setIdName] = useState('');
   const [idNo, setIdNo] = useState('');
@@ -80,6 +80,7 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
         discountInfo: disc !== 'none' ? { name: idName.trim(), idNo: idNo.trim(), photo: photo ?? undefined } : undefined,
       });
       setDone(sale);
+      onSaved?.(sale);
     } catch (e) {
       toast({ text: e instanceof StockError ? e.message : 'Could not save the sale: ' + (e as Error).message, bad: true });
     } finally {

@@ -162,7 +162,11 @@ export function syncNow(d: PosDb = defaultDb, fetchImpl: typeof fetch = (...a) =
 
 /** Syncs every 20 seconds while sync is on, and right away when the Wi-Fi comes back. */
 export function startAutoSync(everyMs = 20_000) {
-  const tick = async () => { if ((await getSyncConfig()).enabled && navigator.onLine !== false) await syncNow(); };
+  const tick = async () => {
+    if (!(await getSyncConfig()).enabled || navigator.onLine === false) return;
+    await syncNow();
+    try { await (await import('./weborders')).ordersTick(); } catch { /* the sync status already shows connection problems */ }
+  };
   const t = setInterval(tick, everyMs);
   window.addEventListener('online', tick);
   tick();

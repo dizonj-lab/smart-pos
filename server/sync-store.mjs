@@ -4,6 +4,7 @@
 import { createRequire } from 'node:module';
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { openOrders } from './orders-store.mjs';
 
 // Loaded with require: Vite (used by the tests) does not know node:sqlite yet and fails on a static import.
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
@@ -76,5 +77,5 @@ export function openStore(file = ':memory:') {
     return name;
   }
 
-  return { push, pull, stats, backup, close: () => db.close() };
+  return { push, pull, stats, backup, orders: openOrders(db), close: () => db.close() };
 }

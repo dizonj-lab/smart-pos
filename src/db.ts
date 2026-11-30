@@ -90,6 +90,14 @@ export interface Shift extends Synced {
   noSales?: NoSale[]; // times the drawer was opened without a sale
 }
 
+/** An order a customer placed from their phone. The sync service holds it; each tablet keeps a copy. */
+export interface WebOrder {
+  id: number; code: string; status: 'new' | 'accepted' | 'ready' | 'done' | 'rejected';
+  name: string; phone?: string; pay: 'gcash' | 'pickup'; note?: string;
+  lines: { uid: string; name: string; price: number; qty: number; half?: boolean }[];
+  total: number; createdAt: number; updatedAt: number; reason?: string; saleNo?: number; readyAt?: number; by?: string;
+}
+
 /** The drawer opened without a sale, e.g. to give change for a big bill. */
 export interface NoSale { at: number; by?: string; reason: string }
 
@@ -143,6 +151,8 @@ export interface Settings extends Synced {
   dayStartsWith?: string; // id of the shift that starts the business day
   receipt?: Partial<import('./receipt').ReceiptConfig>; // receipt header, footer and what shows on it
   billButtons?: boolean; // checkout shows +₱20 … +₱1,000 buttons that add up the cash handed over (default on)
+  webOrderBase?: string; // address customers' phones open, e.g. http://192.168.1.93:8092 (default: this tablet's address)
+  webOrders?: boolean; // customers can order from their phones through the outlet's link (default off)
   qrImage?: string; // the store's GCash for Business QR, as a small data URL (synced to every tablet)
   qrHeading?: string; // shown above the QR at checkout
   qrNote?: string; // shown under the QR
@@ -158,6 +168,7 @@ export class PosDb extends Dexie {
   meta!: Table<{ key: string; value: unknown }, string>;
   users!: Table<User, number>;
   attendance!: Table<Attendance, number>;
+  weborders!: Table<WebOrder, number>;
   constructor(name = 'smart-pos') {
     super(name);
     this.version(1).stores({
@@ -201,6 +212,8 @@ export class PosDb extends Dexie {
     this.version(4).stores({ users: '++id, &uid, updatedAt, name' });
     // v5: staff attendance.
     this.version(5).stores({ attendance: '++id, &uid, updatedAt, userUid, day, in' });
+    // v6: web orders, a local copy of what the sync service holds (not synced tablet to tablet).
+    this.version(6).stores({ weborders: 'id, status, createdAt' });
     for (const t of SYNCED) {
       const table = this.table(t);
       table.hook('creating', (_pk, obj: any, tx: any) => {
