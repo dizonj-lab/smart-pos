@@ -19,6 +19,8 @@ export default function Menu() {
   const [adding, setAdding] = useState(false);
   const [picks, setPicks] = useState<Record<number, boolean>>({});
   const [extra, setExtra] = useState<Record<number, boolean>>({});
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState('All');
   useEffect(() => { today().then((t) => { setBase(t); setDay(t); }); }, []);
   const menu = useLiveQuery(() => (day ? getMenu(day) : undefined), [day]);
   const prev = useLiveQuery(() => (day ? getMenu(addDays(day, -1)) : undefined), [day]);
@@ -28,6 +30,8 @@ export default function Menu() {
   const onMenu = items.filter((i) => ids.includes(i.id!));
   const carryable = items.filter((i) => prev?.itemIds.includes(i.id!) && !ids.includes(i.id!));
   const catalog = items.filter((i) => !ids.includes(i.id!) && !prev?.itemIds.includes(i.id!));
+  const cats = ['All', ...new Set(catalog.map((i) => i.category))];
+  const found = catalog.filter((i) => (cat === 'All' || i.category === cat) && i.name.toLowerCase().includes(q.trim().toLowerCase()));
   const left = (id: number) => stock.get(id) ?? 0;
   const nPick = Object.values(picks).filter(Boolean).length + Object.values(extra).filter(Boolean).length;
   const rel = day === base ? 'Tonight' : day === addDays(base, -1) ? 'Last night' : day === addDays(base, 1) ? 'Tomorrow' : '';
@@ -59,7 +63,7 @@ export default function Menu() {
           <button className="btn ghost" style={{ width: 44, padding: 0, border: 0 }} aria-label="Next day" onClick={() => go(1)}>›</button>
           <button className={'pill' + (day === base ? ' on' : '')} onClick={() => { setDay(base); setAdding(false); }}>Tonight</button>
         </div>
-        <button className="btn primary" onClick={() => { setAdding(true); setPicks({}); setExtra({}); }}>+ Add item</button>
+        <button className="btn primary" onClick={() => { setAdding(true); setPicks({}); setExtra({}); setQ(''); setCat('All'); }}>+ Add item</button>
       </div>
 
       <div className="row" style={{ alignItems: 'stretch', gap: 14, flex: 1, minHeight: 0 }}>
@@ -87,42 +91,62 @@ export default function Menu() {
         </section>
 
         {adding && (
-          <aside className="glass" style={{ width: 380, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <aside className="glass" aria-label="Add items to the menu" style={{ width: 400, padding: 16, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <h2 style={{ fontSize: 20 }}>Add to {rel === 'Tonight' ? "tonight's menu" : label(day)}</h2>
               <button className="btn ghost" style={{ width: 40, padding: 0 }} aria-label="Close" onClick={() => setAdding(false)}>✕</button>
             </div>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <strong style={{ fontSize: 14 }}>Bring over from {label(addDays(day, -1))}</strong>
-              {carryable.some((i) => i.warm) && <button className="btn ghost" style={{ height: 32, fontSize: 12, color: 'var(--a2)', border: 0 }} onClick={selectWarm}>Select warm meals with leftovers</button>}
-            </div>
-            <div className="scroll" style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 280 }}>
-              {!carryable.length && <span className="muted small">Nothing left to bring over from that day.</span>}
-              {carryable.map((i) => {
-                const on = !!picks[i.id!];
-                const n = left(i.id!);
-                return (
-                  <button key={i.id} aria-pressed={on} onClick={() => setPicks({ ...picks, [i.id!]: !on })} className="row"
-                    style={{ minHeight: 52, padding: '6px 10px', borderRadius: 12, textAlign: 'left', background: on ? 'var(--chipbg)' : 'var(--tile)', border: '1px solid ' + (on ? 'var(--a)' : 'transparent') }}>
-                    <span style={{ width: 24, height: 24, borderRadius: 7, display: 'grid', placeItems: 'center', background: on ? 'var(--a)' : 'transparent', border: on ? 0 : '2px solid rgba(255,255,255,.35)', color: '#fff', fontWeight: 700 }}>{on ? '✓' : ''}</span>
-                    <span className="grow"><strong>{i.name}</strong><div className="muted small">{!i.trackStock ? 'Every-day item' : n > 0 ? `${n} ${i.unit} left` : 'Sold out · cook fresh'}</div></span>
-                    {i.warm && <span className="chip warn">Warm</span>}
-                  </button>
-                );
-              })}
+            {/* The action stays at the top, so it is always in reach however long the list is. */}
+            <div className="row">
+              <button className="btn primary big grow" disabled={!nPick} onClick={confirm}>{nPick ? `Add ${nPick} item${nPick === 1 ? '' : 's'}` : 'Select items to add'}</button>
+              {nPick > 0 && <button className="btn" style={{ height: 56 }} onClick={() => { setPicks({}); setExtra({}); }}>Clear</button>}
             </div>
             {Object.keys(picks).some((k) => picks[+k] && items.find((i) => i.id === +k)?.warm) && (
               <div className="small" style={{ padding: '8px 10px', borderRadius: 12, background: 'var(--chipbg)', color: 'var(--chip)' }}>
                 Reheat carried-over warm meals above 64 °C before the first sale, and log it in the refresh log.
               </div>
             )}
-            {catalog.length > 0 && <>
-              <strong style={{ fontSize: 14 }}>From the catalog</strong>
-              <div className="row" style={{ flexWrap: 'wrap' }}>
-                {catalog.map((i) => <button key={i.id} className={'pill' + (extra[i.id!] ? ' on' : '')} aria-pressed={!!extra[i.id!]} onClick={() => setExtra({ ...extra, [i.id!]: !extra[i.id!] })}>{extra[i.id!] ? '✓ ' : '+ '}{i.name}</button>)}
+            {catalog.length > 0 && (
+              <div className="row" style={{ flex: 'none' }}>
+                <input className="fld grow" style={{ height: 44 }} placeholder="Search dishes" aria-label="Search the catalog" value={q} onChange={(e) => setQ(e.target.value)} />
+                <select className="fld" style={{ height: 44, width: 150 }} aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}>{cats.map((c) => <option key={c} value={c}>{c}</option>)}</select>
               </div>
-            </>}
-            <button className="btn primary big" style={{ marginTop: 'auto' }} disabled={!nPick} onClick={confirm}>{nPick ? `Add ${nPick} item${nPick === 1 ? '' : 's'}` : 'Select items to add'}</button>
+            )}
+            <div className="scroll" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div className="row" style={{ justifyContent: 'space-between' }}>
+                <strong style={{ fontSize: 14 }}>Bring over from {label(addDays(day, -1))}</strong>
+                {carryable.some((i) => i.warm) && <button className="btn ghost" style={{ height: 32, fontSize: 12, color: 'var(--a2)', border: 0 }} onClick={selectWarm}>Select warm meals with leftovers</button>}
+              </div>
+              {!carryable.length && <span className="muted small">Nothing left to bring over from that day.</span>}
+              {carryable.map((i) => {
+                const on = !!picks[i.id!];
+                const n = left(i.id!);
+                return (
+                  <button key={i.id} aria-pressed={on} onClick={() => setPicks({ ...picks, [i.id!]: !on })} className="row"
+                    style={{ minHeight: 52, padding: '6px 10px', borderRadius: 12, textAlign: 'left', flex: 'none', background: on ? 'var(--chipbg)' : 'var(--tile)', border: '1px solid ' + (on ? 'var(--a)' : 'transparent') }}>
+                    <span style={{ width: 24, height: 24, flex: 'none', borderRadius: 7, display: 'grid', placeItems: 'center', background: on ? 'var(--a)' : 'transparent', border: on ? 0 : '2px solid rgba(255,255,255,.35)', color: '#fff', fontWeight: 700 }}>{on ? '✓' : ''}</span>
+                    <span className="grow"><strong>{i.name}</strong><div className="muted small">{!i.trackStock ? 'Every-day item' : n > 0 ? `${n} ${i.unit} left` : 'Sold out · cook fresh'}</div></span>
+                    {i.warm && <span className="chip warn">Warm</span>}
+                  </button>
+                );
+              })}
+              {catalog.length > 0 && <>
+                <strong style={{ fontSize: 14, marginTop: 8 }}>From the catalog · {found.length} of {catalog.length}</strong>
+                {found.slice(0, 200).map((i) => {
+                  const on = !!extra[i.id!];
+                  return (
+                    <button key={i.id} aria-pressed={on} onClick={() => setExtra({ ...extra, [i.id!]: !on })} className="row"
+                      style={{ minHeight: 48, padding: '6px 10px', borderRadius: 12, textAlign: 'left', flex: 'none', background: on ? 'var(--chipbg)' : 'var(--tile)', border: '1px solid ' + (on ? 'var(--a)' : 'transparent') }}>
+                      <span style={{ width: 24, height: 24, flex: 'none', borderRadius: 7, display: 'grid', placeItems: 'center', background: on ? 'var(--a)' : 'transparent', border: on ? 0 : '2px solid rgba(255,255,255,.35)', color: '#fff', fontWeight: 700 }}>{on ? '✓' : ''}</span>
+                      <span className="grow"><strong>{i.name}</strong><div className="muted small">{i.category} · {peso(i.price)}</div></span>
+                      {i.warm && <span className="chip warn">Warm</span>}
+                    </button>
+                  );
+                })}
+                {found.length > 200 && <span className="muted small">Showing 200. Type a name or pick a category to narrow the list.</span>}
+                {!found.length && <span className="muted small">No dish matches.</span>}
+              </>}
+            </div>
           </aside>
         )}
       </div>
