@@ -10,6 +10,7 @@ export interface InventoryRow { name: string; category: string; unit: string; op
 export interface Drawer {
   label: string; mine: boolean; openedAt: number; closedAt?: number; float: number;
   cashSales: number; expected: number; counted?: number; variance?: number; note?: string; openedBy?: string; closedBy?: string;
+  count1By?: string; count2By?: string; count1?: number; count2?: number; recounted?: boolean; blind?: boolean;
 }
 /** Cash in the drawers against tonight's cash sales. */
 export interface CashCheck {
@@ -111,6 +112,7 @@ export async function buildReport(day: string): Promise<DailyReport> {
       label: `Drawer ${i + 1}${sh.device === DEVICE ? ' (this tablet)' : ''}`, mine: sh.device === DEVICE,
       openedAt: sh.openedAt, closedAt: sh.closedAt, float: sh.float, cashSales, expected,
       openedBy: sh.openedBy, closedBy: sh.closedBy, counted: sh.closedAt ? sh.counted : undefined, variance: sh.closedAt && sh.counted !== undefined ? sh.counted - expected : undefined, note: sh.note,
+      count1: sh.count1, count1By: sh.count1By, count2: sh.count2, count2By: sh.count2By, recounted: sh.recounted, blind: sh.blind,
     };
   });
   const closed = drawers.filter((d) => d.counted !== undefined);
@@ -177,7 +179,7 @@ export function toText(r: DailyReport): string {
   L.push('', 'CASH DRAWER CHECK (counted cash vs cash sales)');
   const C = r.cash;
   L.push(`Cash sales tonight: ${peso(C.cashSales)}`);
-  for (const d of C.drawers) L.push(`  ${d.label}: float ${peso(d.float)} + cash sales ${peso(d.cashSales)} = should have ${peso(d.expected)}. ` + (d.counted !== undefined ? `Counted ${peso(d.counted)}${d.closedBy ? ` by ${d.closedBy}` : ''}: ${varianceText(d.variance!)}${d.note ? ` (${d.note})` : ''}` : 'Not closed yet.'));
+  for (const d of C.drawers) L.push(`  ${d.label}: float ${peso(d.float)} + cash sales ${peso(d.cashSales)} = should have ${peso(d.expected)}. ` + (d.counted !== undefined ? `Counted ${peso(d.counted)}${countedBy(d)}: ${varianceText(d.variance!)}${d.note ? ` (${d.note})` : ''}` : 'Not closed yet.'));
   if (C.outsideShift) L.push(`  Cash sales outside any shift: ${peso(C.outsideShift)}`);
   if (C.drawers.length) L.push(`All closed drawers: expected ${peso(C.expected)}, counted ${peso(C.counted)}, ${varianceText(C.variance)}${C.openDrawers ? `. ${C.openDrawers} drawer(s) still open` : ''}`);
   else L.push('No shift was opened, so there is no drawer count.');
@@ -207,8 +209,8 @@ export function toCsv(r: DailyReport): string {
   rows.push(['Outlet', r.outlet], ['Business day', r.day], []);
   rows.push(['Gross sales'], ['Transactions', r.sales.count], ['Gross (PHP)', pesos(r.sales.gross)], ['VAT (PHP)', pesos(r.sales.vat)], ['VAT-exempt sales (PHP)', pesos(r.sales.vatExempt)], ['Senior/PWD discounts (PHP)', pesos(r.sales.discounts.amount)], ['Voided sales', r.sales.voids.count], ['Voided amount (PHP)', pesos(r.sales.voids.amount)]);
   for (const [k, v] of Object.entries(r.sales.byMethod)) rows.push([METHOD_NAMES[k as PayMethod] + ' (PHP)', pesos(v)]);
-  rows.push([], ['Cash drawers', 'Drawer', 'Opened', 'Closed', 'Float (PHP)', 'Cash sales (PHP)', 'Expected (PHP)', 'Counted (PHP)', 'Over/short (PHP)', 'Note']);
-  for (const d of r.cash.drawers) rows.push(['', d.label, time(d.openedAt), d.closedAt ? time(d.closedAt) : 'open', pesos(d.float), pesos(d.cashSales), pesos(d.expected), d.counted !== undefined ? pesos(d.counted) : '', d.variance !== undefined ? pesos(d.variance) : '', d.note]);
+  rows.push([], ['Cash drawers', 'Drawer', 'Opened', 'Closed', 'Float (PHP)', 'Cash sales (PHP)', 'Expected (PHP)', 'Counted (PHP)', 'Over/short (PHP)', 'Note', 'Counted by', 'Checked by', 'First counts (PHP)']);
+  for (const d of r.cash.drawers) rows.push(['', d.label, time(d.openedAt), d.closedAt ? time(d.closedAt) : 'open', pesos(d.float), pesos(d.cashSales), pesos(d.expected), d.counted !== undefined ? pesos(d.counted) : '', d.variance !== undefined ? pesos(d.variance) : '', d.note, d.count1By ?? d.closedBy ?? '', d.count2By ?? '', d.recounted ? `${pesos(d.count1 ?? 0)} / ${pesos(d.count2 ?? 0)}` : '']);
   rows.push(['', 'Cash sales outside any shift', '', '', '', pesos(r.cash.outsideShift)]);
   rows.push(['', 'All closed drawers', '', '', '', '', pesos(r.cash.expected), pesos(r.cash.counted), pesos(r.cash.variance)]);
   rows.push([], ['Meal stubs', 'Color', 'Serial', 'Amount (PHP)', 'Sale #']);
@@ -223,4 +225,14 @@ export function toCsv(r: DailyReport): string {
   rows.push([], ['Sales by hour', 'Hour', 'Sales', 'Amount (PHP)']);
   for (const h of r.sales.byHour) rows.push(['', hourLabel(h.hour), h.count, pesos(h.amount)]);
   return rows.map((r) => r.map(q).join(',')).join('\r\n');
+}
+
+/** "by Ana, checked by Ben (blind)", plus a warning when the two counts first disagreed. */
+export function countedBy(d: Pick<Drawer, 'closedBy' | 'count1By' | 'count2By' | 'count1' | 'count2' | 'recounted' | 'blind'>): string {
+  const who = d.count1By ?? d.closedBy;
+  let t = who ? ` by ${who}` : '';
+  if (d.count2By) t += `, checked by ${d.count2By}`;
+  if (d.blind) t += ' (blind count)';
+  if (d.recounted && d.count1 !== undefined && d.count2 !== undefined) t += `. First counts differed: ${peso(d.count1)} and ${peso(d.count2)}, then recounted together`;
+  return t;
 }

@@ -71,7 +71,15 @@ export interface Shift extends Synced {
   counted?: number; // cash counted at close
   expected?: number; // float plus cash sales at close
   note?: string;
+  // Blind close: the cashier counts without seeing what the drawer should hold, then a second person counts too.
+  count1?: number; count1By?: string;
+  count2?: number; count2By?: string;
+  recounted?: boolean; // the two counts differed, so both counted again together and `counted` is that agreed count
+  blind?: boolean; // the expected cash was hidden while counting
 }
+
+/** How the drawer was counted at close. */
+export interface CloseCounts { count1: number; count1By?: string; count2?: number; count2By?: string; recounted?: boolean; blind?: boolean }
 
 export interface DayMenu extends Synced {
   day: string;
@@ -110,6 +118,8 @@ export interface Settings extends Synced {
   dayCloseHour: number;
   iqorEmail?: string; // where the daily report goes
   lockMinutes?: number; // lock the tablet after this many idle minutes
+  blindCount?: boolean; // hide the expected cash while counting at close (default on)
+  secondCount?: boolean; // a second person counts the drawer too (default on)
   /** Pages and actions per role, set by a supervisor. Missing roles use the defaults in auth.ts. */
   access?: Partial<Record<Role, { tabs: Tab[]; perms: Perm[] }>>;
   roleNames?: Partial<Record<Role, string>>;
@@ -421,12 +431,17 @@ export async function summarizeShift(shift: Shift): Promise<ShiftSummary> {
   };
 }
 
-export async function closeShift(counted: number, note = '') {
+export async function closeShift(counted: number, note = '', counts?: CloseCounts) {
   if (!Number.isInteger(counted) || counted < 0) throw new Error('Counted cash must be zero or more');
+  if (counts) {
+    if (counts.count2 !== undefined && counts.count2By && counts.count2By === counts.count1By) throw new Error('The second count must be done by a different person');
+    if (counts.count2 !== undefined && counts.count1 !== counts.count2 && !counts.recounted) throw new Error('The two counts differ. Count again together first.');
+    if (counts.count2 !== undefined && !counts.recounted && counted !== counts.count1) throw new Error('The closing amount must be the matching count');
+  }
   const shift = await currentShift();
   if (!shift) throw new Error('No shift is open');
   const sum = await summarizeShift(shift);
-  await db.shifts.update(shift.id!, { closedAt: Date.now(), counted, expected: sum.expected, note, closedBy: actor?.name });
+  await db.shifts.update(shift.id!, { closedAt: Date.now(), counted, expected: sum.expected, note, closedBy: actor?.name, ...counts });
   return { ...sum, variance: counted - sum.expected };
 }
 

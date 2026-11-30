@@ -44,6 +44,13 @@ export default function SettingsScreen() {
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
             : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload the utak catalog</button></div>}
         </section>
+        <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <h2 style={{ fontSize: 20 }}>Closing the drawer</h2>
+          <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.blindCount ?? true} onChange={(e) => save({ blindCount: e.target.checked })} />
+            <span><strong>Blind count</strong><div className="muted small">Hide what the drawer should hold until the cash is counted.</div></span></label>
+          <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.secondCount ?? true} onChange={(e) => save({ secondCount: e.target.checked })} />
+            <span><strong>Second person counts too</strong><div className="muted small">Someone else counts with their own PIN, without seeing the first count. If the counts differ, they count again together. Both counts are kept.</div></span></label>
+        </section>
         <UsersPanel />
         <AccessPanel />
         <SyncPanel />
