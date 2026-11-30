@@ -5,6 +5,7 @@ import { peso } from '../money';
 import { buildReport, dayLabel, METHOD_NAMES, subject, toCsv, toText } from '../report';
 import { useSettings, useToast } from '../ui';
 import CashCheckPanel from './CashCheck';
+import LossCheckPanel from './LossCheck';
 
 /** The daily report for iQOR: gross sales, menu plan, refills and inventory, ready to email. */
 export default function Report() {
@@ -65,6 +66,8 @@ export default function Report() {
       </div>
 
       <CashCheckPanel c={r.cash} />
+
+      <LossCheckPanel day={day} />
 
       <div className="row" style={{ alignItems: 'stretch', gap: 14, flex: 1, minHeight: 0 }}>
         <section className="glass scroll" style={{ width: 380, padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
