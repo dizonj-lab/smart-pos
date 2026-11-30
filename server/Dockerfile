@@ -1,7 +1,9 @@
-# Smart-PoS sync service: Node's built-in SQLite, no other dependencies.
+# Smart-PoS sync service: Node's built-in SQLite; the Anthropic SDK for the optional AI helper.
 FROM node:22-alpine
 WORKDIR /app
-COPY package.json sync-store.mjs orders-store.mjs server.mjs ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+COPY sync-store.mjs orders-store.mjs ai.mjs server.mjs ./
 ENV NODE_NO_WARNINGS=1 DATA_DIR=/data PORT=8787
 VOLUME /data
 EXPOSE 8787

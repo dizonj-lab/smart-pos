@@ -107,13 +107,27 @@ Settings > Look switches between **Aura Glass** (default) and the original **Smo
 
 - **smart-pos**: the app, on port 8092.
 - **smart-pos-https**: the same app over HTTPS on port 8093 (see HTTPS above).
-- **smart-pos-sync**: the sync service (`server/`). It is a small Node service with no dependencies, and it uses Node's built-in SQLite. The app reaches it through nginx at `/api`, so it needs no port of its own.
+- **smart-pos-sync**: the sync service (`server/`). It is a small Node service that uses Node's built-in SQLite. Its only dependency is the Anthropic SDK, for the optional AI helper. The app reaches it through nginx at `/api`, so it needs no port of its own.
 
 Each tablet keeps working offline. Every 20 seconds, and as soon as the Wi-Fi comes back, it sends its changes and receives the other tablets' changes for the same **outlet code** (Settings > Backup and sync). Records match across tablets by a shared id. When two tablets change the same record, the newer edit wins. Each tablet only sees its own open shift and cash drawer.
 
 The data lives on Buddy's in `./data/sync/smart-pos.sqlite`. A backup copy goes to `./data/sync/backups/` when the service starts and then every 6 hours, and the newest 14 copies are kept. A reset or replaced tablet gets everything back on its next sync.
 
 To require a key, put `SYNC_KEY=something` in a `.env` file next to `docker-compose.yml` and enter the same key on each tablet.
+
+## AI helper (Ask page)
+
+Supervisors get an **Ask** page. Four common questions are worked out on the tablet, even offline: how much to cook tonight, what sold best in the last 7 nights, when you're busiest, and this week compared with last week.
+
+To ask anything else, put an Anthropic API key in the `.env` file next to `docker-compose.yml` on Buddy's, then run the update:
+
+```
+ANTHROPIC_API_KEY=sk-ant-...
+# optional, defaults to claude-opus-5-5
+AI_MODEL=claude-opus-5-5
+```
+
+The key stays on Buddy's. Typed questions go to Claude with a summary of the last 28 nights: totals per night, portions per dish, the hourly curve and tonight's menu. Staff names, PINs and ID photos are not sent. Each outlet can ask at most 60 questions an hour.
 
 Known limits in this version:
 - Two tablets that sell the last portion while both are offline can both succeed, so stock can dip below zero until the next count.
