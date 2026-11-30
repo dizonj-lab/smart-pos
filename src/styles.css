@@ -148,3 +148,8 @@ td:first-child { border-radius: 12px 0 0 12px; } td:last-child { border-radius: 
 @media (prefers-reduced-transparency: reduce) {
   [data-look="aura"] .glass { background: rgba(28,29,34,.98); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* Notices on the customers' ordering page */
+.note { padding: 10px 14px; border-radius: 14px; background: var(--tile); }
+.note.warn { background: rgba(245,158,11,.22); color: var(--warn); }
+.note.bad { background: rgba(220,60,60,.22); color: var(--bad); }

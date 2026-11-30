@@ -2,6 +2,11 @@
 //   POST /push   { outlet, device, changes: [{ table, uid, updatedAt, body }] }
 //   GET  /pull?outlet=..&after=N
 //   GET  /health
+// Web orders (no sync key: customers' phones call these):
+//   GET  /shop?outlet=..            tonight's menu as the tablets published it
+//   POST /order { outlet, name, phone, pay, note, lines: [{ uid, qty, half }] }  -> { id, code, token }
+//   GET  /order?id=..&token=..      the customer's order status
+// Tablets (with the sync key): POST /shop { outlet, shop }, GET /orders?outlet=..&after=N, POST /orders/update { outlet, id, status, ... }
 // When SYNC_KEY is set, requests need "Authorization: Bearer <SYNC_KEY>".
 import { createServer } from 'node:http';
 import { openStore } from './sync-store.mjs';
@@ -15,6 +20,25 @@ export function makeServer(store, { key = '' } = {}) {
       const url = new URL(req.url, 'http://x');
       const path = url.pathname.replace(/^\/api/, '');
       if (path === '/health') return send(200, { ok: true });
+      const body = async (max = 256 * 1024) => {
+        let size = 0; const parts = [];
+        for await (const chunk of req) { size += chunk.length; if (size > max) throw new Error('Too large'); parts.push(chunk); }
+        return JSON.parse(Buffer.concat(parts).toString('utf8') || '{}');
+      };
+      const O = store.orders;
+      if (req.method === 'GET' && path === '/shop') {
+        const s = O.shop(url.searchParams.get('outlet') || '');
+        return s ? send(200, s) : send(404, { error: 'This store does not take online orders' });
+      }
+      if (req.method === 'POST' && path === '/order') {
+        const o = await body(32 * 1024);
+        const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+        try { return send(200, O.place(String(o.outlet || ''), o, ip)); } catch (e) { return send(409, { error: e.message }); }
+      }
+      if (req.method === 'GET' && path === '/order') {
+        const s = O.status(url.searchParams.get('id'), url.searchParams.get('token') || '');
+        return s ? send(200, s) : send(404, { error: 'Order not found' });
+      }
       if (key && req.headers.authorization !== `Bearer ${key}`) return send(401, { error: 'Wrong or missing sync key' });
       if (req.method === 'GET' && path === '/pull') {
         const outlet = url.searchParams.get('outlet');
@@ -31,6 +55,17 @@ export function makeServer(store, { key = '' } = {}) {
         const { outlet, device, changes } = JSON.parse(Buffer.concat(parts).toString('utf8'));
         if (!outlet || !Array.isArray(changes)) return send(400, { error: 'outlet and changes are required' });
         return send(200, { stored: store.push(outlet, device, changes) });
+      }
+      if (req.method === 'POST' && path === '/shop') {
+        const { outlet, shop } = await body(8 * 1024 * 1024);
+        if (!outlet || !shop) return send(400, { error: 'outlet and shop are required' });
+        O.publish(outlet, shop);
+        return send(200, { ok: true });
+      }
+      if (req.method === 'GET' && path === '/orders') return send(200, O.list(url.searchParams.get('outlet') || '', Number(url.searchParams.get('after') || 0)));
+      if (req.method === 'POST' && path === '/orders/update') {
+        const { outlet, id, ...patch } = await body();
+        return send(200, O.update(outlet, id, patch));
       }
       send(404, { error: 'Not found' });
     } catch (e) {

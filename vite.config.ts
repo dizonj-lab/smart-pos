@@ -24,6 +24,8 @@ const versionFile = (): Plugin => ({
 export default defineConfig({
   plugins: [react(), versionFile()],
   base: './',
+  // In development, /api goes to a sync service started with: node server/server.mjs (DATA_DIR=./data/dev PORT=8787)
+  server: { proxy: { '/api': { target: 'http://127.0.0.1:8787', rewrite: (p: string) => p.replace(/^\/api/, '') } } },
   define: { __APP_INFO__: JSON.stringify(APP_INFO) },
   test: { environment: 'node', setupFiles: ['fake-indexeddb/auto'] },
 } as any);

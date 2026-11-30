@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Tab } from '../App';
 import { currentShift, getMenu, today } from '../db';
 import { computeTotals, peso, portions, type Line } from '../money';
-import type { Item } from '../db';
+import type { Item, WebOrder } from '../db';
+import { activeOrders, chime, linkSale } from '../weborders';
+import WebOrders from './WebOrders';
 import { servingText } from '../photo';
 import { swatch, useItems, useSettings, useStock, useToast, useUser } from '../ui';
 import Payment from './Payment';
@@ -25,6 +27,22 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
   const [cart, setCart] = useState<Line[]>([]);
   const [mode, setMode] = useState<'Dine-in' | 'Take-out'>('Dine-in');
   const [paying, setPaying] = useState(false);
+  // Web orders: a chime when a new one comes in; "Ring up" loads one into this cart.
+  const orders = useLiveQuery(() => activeOrders(), []) ?? [];
+  const fresh = orders.filter((o) => o.status === 'new').length;
+  const seen = useRef(fresh);
+  useEffect(() => { if (fresh > seen.current) chime(); seen.current = fresh; }, [fresh]);
+  const [showOrders, setShowOrders] = useState(false);
+  const [webOrder, setWebOrder] = useState<WebOrder | null>(null);
+  const ringUp = (o: WebOrder) => {
+    const lines: Line[] = [];
+    for (const l of o.lines) {
+      const it = allItems.find((i) => i.uid === l.uid);
+      if (!it) return toast({ text: `${l.name} is not on this tablet yet. Sync and try again.`, bad: true });
+      lines.push({ itemId: it.id!, name: l.name, price: l.price, qty: l.qty, ...(l.half ? { half: true } : {}) });
+    }
+    setCart(lines); setMode('Take-out'); setWebOrder(o); setShowOrders(false);
+  };
 
   const cats = useMemo(() => ['All', ...new Set(items.map((i) => i.category))], [items]);
   const shown = items.filter((i) => (cat === 'All' || i.category === cat) && i.name.toLowerCase().includes(q.toLowerCase()));
@@ -67,6 +85,11 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
             <div className="muted small">{settings.outlet} · {user?.name ?? "Cashier"}</div>
             <h1 style={{ fontSize: 28 }}>New order</h1>
           </div>
+          {(orders.length > 0 || settings.webOrders) && (
+            <button className={'btn' + (fresh ? ' primary' : '')} onClick={() => setShowOrders(true)} style={{ height: 48 }}>
+              Online orders{orders.length ? ` (${fresh ? `${fresh} new` : orders.length})` : ''}
+            </button>
+          )}
           <input className="fld" style={{ width: 280 }} placeholder="Search menu" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search menu" />
         </div>
         {shift === null && (
@@ -124,9 +147,10 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
 
       <aside className="glass" style={{ width: 360, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }} aria-label="Current order">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ fontSize: 22 }}>Order</h2>
-          <button className="btn ghost" style={{ height: 40 }} onClick={() => setCart([])} disabled={!cart.length}>Clear</button>
+          <h2 style={{ fontSize: 22 }}>{webOrder ? `Online #${webOrder.code}` : 'Order'}</h2>
+          <button className="btn ghost" style={{ height: 40 }} onClick={() => { setCart([]); setWebOrder(null); }} disabled={!cart.length}>Clear</button>
         </div>
+        {webOrder && <div className="small" style={{ padding: '6px 10px', borderRadius: 10, background: 'var(--chipbg)', color: 'var(--chip)' }}>For {webOrder.name}{webOrder.pay === 'gcash' ? ' · paid by GCash: check the reference in the GCash app' : ' · pays at pickup'}</div>}
         <div className="row" role="group" aria-label="Order type" style={{ background: 'var(--tile)', borderRadius: 14, padding: 4 }}>
           {(['Dine-in', 'Take-out'] as const).map((m) => (
             <button key={m} className="grow" aria-pressed={mode === m} onClick={() => setMode(m)}
@@ -168,7 +192,10 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
         <button className="btn primary big" disabled={!cart.length || !shift} onClick={() => setPaying(true)}>Charge {peso(totals.due)}</button>
       </aside>
 
-      {paying && <Payment lines={cart} mode={mode} onClose={() => setPaying(false)} onDone={() => { setPaying(false); setCart([]); }} />}
+      {paying && <Payment lines={cart} mode={mode} prefer={webOrder?.pay === 'gcash' ? 'gcash_qr' : 'cash'} onClose={() => setPaying(false)}
+        onSaved={(sale) => { if (webOrder) linkSale(webOrder, sale.no, user?.name).catch((e) => toast({ text: (e as Error).message, bad: true })); }}
+        onDone={() => { setPaying(false); setCart([]); setWebOrder(null); }} />}
+      {showOrders && <WebOrders orders={orders} onClose={() => setShowOrders(false)} onRingUp={ringUp} />}
     </div>
   );
 }

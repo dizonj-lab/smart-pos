@@ -12,6 +12,8 @@ import { activeLinks, endLink, join, linksOf, makeInvite, parseInvite, SHARE_TEX
 import { createPortal } from 'react-dom';
 import { ReceiptBody, receiptOf, SAMPLE_SALE, type ReceiptConfig } from '../receipt';
 import { businessHours, crossesMidnight, DEFAULT_SHIFTS, describeShift, validateShifts, type ShiftTemplate } from '../shifts';
+import { orderLink } from '../weborders';
+import { qrSvg } from '../qr';
 import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } from '../sync';
 import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
 
@@ -52,6 +54,7 @@ export default function SettingsScreen() {
         <ReceiptPanel />
         <ShiftsPanel />
         <QrPanel />
+        <WebOrdersPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Closing the drawer</h2>
           <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.blindCount ?? true} onChange={(e) => save({ blindCount: e.target.checked })} />
@@ -323,6 +326,42 @@ function QrPanel() {
       <label className="f">Instruction under the QR<input className="fld" defaultValue={s.qrNote ?? 'Scan with GCash, then show the cashier your receipt.'} onBlur={(e) => save({ qrNote: e.target.value.trim() })} /></label>
       <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.billButtons !== false} onChange={(e) => save({ billButtons: e.target.checked })} />
         <span><strong>Cash bill buttons</strong><div className="muted small">Tap +₱20 … +₱1,000 to add up the bills handed over (₱500 + ₱100 + ₱20 = ₱620). Off: the cashier types the amount, with quick Exact / ₱100 / ₱500 / ₱1,000 buttons.</div></span></label>
+    </section>
+  );
+}
+
+/** Web ordering: on or off, the customers' link and a QR code for it. */
+function WebOrdersPanel() {
+  const s = useSettings();
+  const toast = useToast();
+  const cfg = useLiveQuery(() => getSyncConfig(), []) ?? DEFAULT_SYNC;
+  const save = (patch: Partial<typeof s>) => db.settings.put({ ...s, ...patch });
+  const link = orderLink(cfg.outlet, (s.webOrderBase || location.origin).replace(/\/$/, ''));
+  const svg = qrSvg(link);
+  const download = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); a.download = `order-qr-${cfg.outlet}.svg`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  };
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <h2 style={{ fontSize: 20 }}>Web ordering</h2>
+      <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={!!s.webOrders} onChange={(e) => save({ webOrders: e.target.checked })} />
+        <span><strong>Take orders from customers' phones</strong><div className="muted small">Customers see tonight's menu with what's left, order, and pay by GCash or at pickup. Orders chime on the Register. Open only while a drawer is open.</div></span></label>
+      <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
+        <div aria-label="QR code for the ordering link" role="img" style={{ width: 132, height: 132, flex: 'none', background: '#fff', borderRadius: 12, padding: 6 }} dangerouslySetInnerHTML={{ __html: svg }} />
+        <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
+          <span className="muted small">Print this QR for the counter and tables, or share the link.</span>
+          <code style={{ wordBreak: 'break-all', fontSize: 13 }}>{link}</code>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <button className="btn" onClick={() => navigator.clipboard?.writeText(link).then(() => toast({ text: 'Link copied' }), () => toast({ text: 'Could not copy', bad: true }))}>Copy link</button>
+            <button className="btn" onClick={download}>Download QR</button>
+            <a className="btn" href={link} target="_blank" rel="noreferrer" style={{ display: 'inline-flex', alignItems: 'center', color: 'inherit', textDecoration: 'none' }}>Open as a customer</a>
+          </div>
+        </div>
+      </div>
+      <label className="f">Address customers' phones open<input className="fld" placeholder={location.origin} defaultValue={s.webOrderBase ?? ''} onBlur={(e) => save({ webOrderBase: e.target.value.trim() || undefined })} /></label>
+      <p className="muted small" style={{ margin: 0 }}>Phones must be able to reach this address. Buddy's box at 192.168.1.93 works only on the store Wi-Fi; ordering from anywhere needs the app on a public address.</p>
     </section>
   );
 }
