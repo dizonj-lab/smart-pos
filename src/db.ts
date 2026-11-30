@@ -126,7 +126,8 @@ export interface Settings extends Synced {
   stubColors: string[];
   dayStartHour: number;
   dayCloseHour: number;
-  iqorEmail?: string; // where the daily report goes
+  iqorEmail?: string; // where the daily report goes (before principals; still read as iQOR's email)
+  principals?: import('./principals').PrincipalLink[]; // the companies this store serves, with consent
   lockMinutes?: number; // lock the tablet after this many idle minutes
   blindCount?: boolean; // hide the expected cash while counting at close (default on)
   secondCount?: boolean; // a second person counts the drawer too (default on)
