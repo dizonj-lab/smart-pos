@@ -10,14 +10,16 @@ import Sales from './screens/Sales';
 import SettingsScreen from './screens/Settings';
 import Shift from './screens/Shift';
 import Menu from './screens/Menu';
+import Kitchen from './screens/Kitchen';
 import Report from './screens/Report';
 import UpdateBanner from './UpdateBanner';
 import { describeBuild } from './version';
 import { Toast, ToastContext, UserContext, useSettings, type ToastMsg } from './ui';
 
-export type Tab = 'register' | 'menu' | 'inventory' | 'sales' | 'report' | 'shift' | 'attendance' | 'settings';
+export type Tab = 'register' | 'kitchen' | 'menu' | 'inventory' | 'sales' | 'report' | 'shift' | 'attendance' | 'settings';
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'register', label: 'Register', icon: 'M3 4h2l2.5 11h11L21 7H6' },
+  { id: 'kitchen', label: 'Kitchen', icon: 'M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 9.18 0A4 4 0 0 1 18 13.87V21H6zM6 17h12' },
   { id: 'menu', label: 'Menu', icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
   { id: 'inventory', label: 'Inventory', icon: 'M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8' },
   { id: 'sales', label: 'Sales', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
@@ -98,6 +100,7 @@ export default function App() {
         </nav>
         <div className="main">
           {tab === 'register' && <Register go={setTab} />}
+          {tab === 'kitchen' && <Kitchen />}
           {tab === 'menu' && <Menu />}
           {tab === 'shift' && <Shift />}
           {tab === 'inventory' && <Inventory />}
