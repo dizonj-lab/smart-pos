@@ -6,26 +6,48 @@
  *  - auditor (iQOR): read-only sales, report and inventory.
  */
 import type { Tab } from './App';
-import { db, setActor, type Role, type User } from './db';
+import { db, setActor, type Role, type Settings, type User } from './db';
 import { sha256Hex } from './sha256';
 
-export const ROLE_NAMES: Record<Role, string> = { supervisor: 'Supervisor', cashier: 'Cashier', kitchen: 'Kitchen', auditor: 'iQOR auditor' };
+export const ROLES: Role[] = ['supervisor', 'cashier', 'kitchen', 'auditor'];
+export const DEFAULT_ROLE_NAMES: Record<Role, string> = { supervisor: 'Supervisor', cashier: 'Cashier', kitchen: 'Kitchen', auditor: 'iQOR auditor' };
 
-export const TABS_FOR: Record<Role, Tab[]> = {
+/** The pages each role opens unless a supervisor changes it in Settings. */
+export const DEFAULT_TABS: Record<Role, Tab[]> = {
   supervisor: ['register', 'menu', 'inventory', 'sales', 'report', 'shift', 'attendance', 'settings'],
   cashier: ['register', 'menu', 'sales', 'shift', 'attendance'],
   kitchen: ['menu', 'inventory', 'attendance'],
   auditor: ['sales', 'report', 'inventory'],
 };
 
-export type Perm = 'void' | 'editItems' | 'stock' | 'menu' | 'settings' | 'sell';
-const PERMS: Record<Role, Perm[]> = {
-  supervisor: ['void', 'editItems', 'stock', 'menu', 'settings', 'sell'],
+export type Perm = 'void' | 'editItems' | 'stock' | 'menu' | 'settings' | 'sell' | 'team';
+export const DEFAULT_PERMS: Record<Role, Perm[]> = {
+  supervisor: ['void', 'editItems', 'stock', 'menu', 'settings', 'sell', 'team'],
   cashier: ['menu', 'sell'],
   kitchen: ['stock', 'menu'],
   auditor: [],
 };
-export const can = (u: User | null | undefined, p: Perm) => !!u && PERMS[u.role].includes(p);
+
+/**
+ * What a supervisor set in Settings. It lives in the synced settings record, so every tablet follows it.
+ * App calls setAccess whenever settings change. The supervisor role always keeps everything,
+ * so nobody can lock the outlet out of Settings.
+ */
+let access: Settings['access'] = undefined;
+let names: Settings['roleNames'] = undefined;
+export function setAccess(s: Pick<Settings, 'access' | 'roleNames'>) { access = s.access; names = s.roleNames; }
+
+export const roleName = (r: Role) => names?.[r]?.trim() || DEFAULT_ROLE_NAMES[r];
+/** Live view of the role names, so `ROLE_NAMES[role]` keeps working after a rename. */
+export const ROLE_NAMES = new Proxy({} as Record<Role, string>, {
+  get: (_t, r) => roleName(r as Role),
+  ownKeys: () => ROLES,
+  getOwnPropertyDescriptor: (_t, r) => ({ value: roleName(r as Role), enumerable: true, configurable: true }),
+});
+
+export const tabsFor = (r: Role): Tab[] => (r === 'supervisor' ? DEFAULT_TABS.supervisor : access?.[r]?.tabs ?? DEFAULT_TABS[r]);
+export const permsFor = (r: Role): Perm[] => (r === 'supervisor' ? DEFAULT_PERMS.supervisor : access?.[r]?.perms ?? DEFAULT_PERMS[r]);
+export const can = (u: User | null | undefined, p: Perm) => !!u && permsFor(u.role).includes(p);
 
 // Plain JS, not crypto.subtle: that only exists on HTTPS, and tablets also use plain http on port 8092.
 export async function hashPin(uid: string, pin: string): Promise<string> {
@@ -42,11 +64,13 @@ export function lockedFor(uid: string): number {
   return m && m.until > Date.now() ? Math.ceil((m.until - Date.now()) / 1000) : 0;
 }
 
-export const validPin = (pin: string) => /^\d{4,6}$/.test(pin);
+export const PIN_LENGTH = 6;
+/** New and changed PINs are exactly 6 digits. Older 4 or 5 digit PINs still sign in once, then must be changed. */
+export const validPin = (pin: string) => /^\d{6}$/.test(pin);
 
 export async function createUser(name: string, role: Role, pin: string): Promise<User> {
   if (!name.trim()) throw new Error('Enter a name');
-  if (!validPin(pin)) throw new Error('The PIN must be 4 to 6 digits');
+  if (!validPin(pin)) throw new Error('The PIN must be 6 digits');
   if (await db.users.filter((u) => u.active && u.name.toLowerCase() === name.trim().toLowerCase()).count()) throw new Error(`${name.trim()} already exists`);
   const uid = newUid();
   const user: User = { uid, name: name.trim(), role, pinHash: await hashPin(uid, pin), active: true };
@@ -55,7 +79,7 @@ export async function createUser(name: string, role: Role, pin: string): Promise
 }
 
 export async function setPin(user: User, pin: string) {
-  if (!validPin(pin)) throw new Error('The PIN must be 4 to 6 digits');
+  if (!validPin(pin)) throw new Error('The PIN must be 6 digits');
   await db.users.update(user.id!, { pinHash: await hashPin(user.uid!, pin) });
 }
 
@@ -68,9 +92,9 @@ export async function checkPin(user: User, pin: string) {
   return ok;
 }
 
-/** Finds the active supervisor whose PIN this is, for approving a void. */
+/** Finds an active person who may void and whose PIN this is, for approving a void. */
 export async function supervisorByPin(pin: string): Promise<User | null> {
-  for (const u of await db.users.filter((x) => x.active && x.role === 'supervisor').toArray()) if (await checkPin(u, pin)) return u;
+  for (const u of await db.users.filter((x) => x.active && can(x, 'void')).toArray()) if (await checkPin(u, pin)) return u;
   return null;
 }
 

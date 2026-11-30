@@ -34,7 +34,7 @@ export default function Sales() {
       let approvedBy: string | undefined;
       if (needsApproval) {
         const sup = await supervisorByPin(supPin);
-        if (!sup) { setSupPin(''); return toast({ text: 'That is not a supervisor PIN', bad: true }); }
+        if (!sup) { setSupPin(''); return toast({ text: 'That PIN cannot approve voids', bad: true }); }
         approvedBy = sup.name;
       }
       await voidSale(voiding.id!, reason, approvedBy);

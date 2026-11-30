@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { ROLE_NAMES, signIn, TABS_FOR } from './auth';
+import { ROLE_NAMES, setAccess, signIn, tabsFor } from './auth';
 import { db, type User } from './db';
 import Lock from './screens/Lock';
 import AttendanceTab, { AttendanceKiosk } from './screens/Attendance';
@@ -35,9 +35,11 @@ export default function App() {
   useEffect(() => { const f = () => setKiosk(location.hash === '#attendance'); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
   // Live, so a role change or a deactivation on another tablet takes effect here too.
   const user = useLiveQuery(async () => (userId === null ? null : (await db.users.get(userId)) ?? null), [userId]);
-  const lockMinutes = useSettings().lockMinutes ?? 15;
+  const settings = useSettings();
+  setAccess(settings); // page access a supervisor set in Settings, synced from any tablet
+  const lockMinutes = settings.lockMinutes ?? 15;
   const lock = () => { signIn(null); setUserId(null); };
-  const enter = (u: User) => { signIn(u); setUserId(u.id!); const allowed = TABS_FOR[u.role]; if (!allowed.includes(tab)) setTab(allowed[0]); };
+  const enter = (u: User) => { signIn(u); setUserId(u.id!); const allowed = tabsFor(u.role); if (!allowed.includes(tab)) setTab(allowed[0]); };
 
   useEffect(() => { if (user) signIn(user); if (user && !user.active) lock(); }, [user]);
   // Lock after a few idle minutes, so the next person signs in as themselves.
@@ -49,7 +51,9 @@ export default function App() {
     return () => { clearTimeout(t); window.removeEventListener('pointerdown', poke); window.removeEventListener('keydown', poke); };
   }, [userId, lockMinutes]);
 
-  const tabs = user ? TABS.filter((t) => TABS_FOR[user.role].includes(t.id)) : [];
+  const tabs = user ? TABS.filter((t) => tabsFor(user.role).includes(t.id)) : [];
+  // If a supervisor takes a page away from this role while it is open, move to one they still have.
+  useEffect(() => { if (user && tabs.length && !tabs.some((t) => t.id === tab)) setTab(tabs[0].id); }, [user, tabs.map((t) => t.id).join(), tab]);
   if (kiosk) {
     return (
       <ToastContext.Provider value={show}>

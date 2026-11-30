@@ -8,7 +8,7 @@ beforeEach(async () => { setActor(null); await resetAll(); await seedIfEmpty('sa
 
 describe('attendance', () => {
   it('times in, then out, and counts the hours', async () => {
-    const ana = await createUser('Ana', 'cashier', '1111');
+    const ana = await createUser('Ana', 'cashier', '111111');
     const t0 = Date.now() - 9 * H;
     expect((await punch(ana, t0)).kind).toBe('in');
     expect(await openRecord(ana.uid!, t0 + H)).toBeTruthy();
@@ -18,14 +18,14 @@ describe('attendance', () => {
     expect(hoursText(510)).toBe('8 hr 30 min');
   });
   it('ignores a second tap within a minute', async () => {
-    const ana = await createUser('Ana', 'cashier', '1111');
+    const ana = await createUser('Ana', 'cashier', '111111');
     const t0 = Date.now();
     await punch(ana, t0);
     expect((await punch(ana, t0 + 20_000)).kind).toBe('again');
     expect(await db.attendance.count()).toBe(1);
   });
   it('a forgotten time-out does not block the next time-in, and a supervisor can fix it', async () => {
-    const ana = await createUser('Ana', 'cashier', '1111');
+    const ana = await createUser('Ana', 'cashier', '111111');
     const t0 = Date.now() - 30 * H;
     await punch(ana, t0);
     const next = await punch(ana, t0 + FORGOT_AFTER_MS + H);
@@ -38,8 +38,8 @@ describe('attendance', () => {
     expect((await db.attendance.get(old.id!))).toMatchObject({ out: t0 + 8 * H, fixedBy: 'Sup' });
   });
   it('lists one person only when asked, and exports CSV', async () => {
-    const ana = await createUser('Ana', 'cashier', '1111');
-    const ben = await createUser('Ben', 'kitchen', '2222');
+    const ana = await createUser('Ana', 'cashier', '111111');
+    const ben = await createUser('Ben', 'kitchen', '222222');
     const t0 = Date.now() - 5 * H;
     await punch(ana, t0); await punch(ben, t0 + 1000); await punch(ana, t0 + 4 * H);
     const mine = await records(t0 - H, ana.uid!);

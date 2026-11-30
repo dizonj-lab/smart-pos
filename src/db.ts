@@ -1,6 +1,8 @@
 import Dexie, { type Table } from 'dexie';
 import utakCsv from './data/utak-items.csv?raw';
 import { parseUtakItems } from './importUtak';
+import type { Tab } from './App';
+import type { Perm } from './auth';
 import { businessDayOf, type DiscountKind, type Line, type Totals, type VatMode } from './money';
 
 /** Fields every synced record carries. uid is the same on every tablet; updatedAt decides which edit wins. */
@@ -108,6 +110,9 @@ export interface Settings extends Synced {
   dayCloseHour: number;
   iqorEmail?: string; // where the daily report goes
   lockMinutes?: number; // lock the tablet after this many idle minutes
+  /** Pages and actions per role, set by a supervisor. Missing roles use the defaults in auth.ts. */
+  access?: Partial<Record<Role, { tabs: Tab[]; perms: Perm[] }>>;
+  roleNames?: Partial<Record<Role, string>>;
 }
 
 export class PosDb extends Dexie {

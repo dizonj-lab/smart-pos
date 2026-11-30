@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { can, checkPin, createUser, hashPin, setPin, supervisorByPin, TABS_FOR } from './auth';
+import { can, checkPin, createUser, hashPin, ROLE_NAMES, setAccess, setPin, supervisorByPin, tabsFor } from './auth';
 import { closeShift, db, openShift, recordSale, resetAll, seedIfEmpty, setActor, stockIn, voidSale } from './db';
 import { computeTotals, type Line } from './money';
 
-beforeEach(async () => { setActor(null); await resetAll(); await seedIfEmpty('sample'); });
+beforeEach(async () => { setActor(null); setAccess({}); await resetAll(); await seedIfEmpty('sample'); });
 
 async function sellTea() {
   const it = (await db.items.filter((i) => i.name === 'Iced tea').first())!;
@@ -14,46 +14,83 @@ async function sellTea() {
 
 describe('PINs', () => {
   it('stores a hash, never the PIN, and checks it', async () => {
-    const u = await createUser('Ana', 'cashier', '1234');
+    const u = await createUser('Ana', 'cashier', '123434');
     const stored = (await db.users.get(u.id!))!;
-    expect(JSON.stringify(stored)).not.toContain('1234');
-    expect(stored.pinHash).toBe(await hashPin(u.uid!, '1234'));
-    expect(await checkPin(stored, '1234')).toBe(true);
-    expect(await checkPin(stored, '4321')).toBe(false);
-    await setPin(stored, '9999');
-    expect(await checkPin((await db.users.get(u.id!))!, '9999')).toBe(true);
+    expect(JSON.stringify(stored)).not.toContain('123434');
+    expect(stored.pinHash).toBe(await hashPin(u.uid!, '123434'));
+    expect(await checkPin(stored, '123434')).toBe(true);
+    expect(await checkPin(stored, '432121')).toBe(false);
+    await setPin(stored, '999999');
+    expect(await checkPin((await db.users.get(u.id!))!, '999999')).toBe(true);
   });
   it('rejects short PINs and duplicate names', async () => {
-    await expect(createUser('Ben', 'cashier', '12')).rejects.toThrow(/4 to 6/);
-    await createUser('Ben', 'cashier', '1111');
-    await expect(createUser('ben', 'kitchen', '2222')).rejects.toThrow(/already exists/);
+    await expect(createUser('Ben', 'cashier', '12')).rejects.toThrow(/6 digits/);
+    await createUser('Ben', 'cashier', '111111');
+    await expect(createUser('ben', 'kitchen', '222222')).rejects.toThrow(/already exists/);
   });
   it('a removed user cannot sign in', async () => {
-    const u = await createUser('Cora', 'cashier', '1234');
+    const u = await createUser('Cora', 'cashier', '123434');
     await db.users.update(u.id!, { active: false });
-    expect(await checkPin((await db.users.get(u.id!))!, '1234')).toBe(false);
+    expect(await checkPin((await db.users.get(u.id!))!, '123434')).toBe(false);
   });
   it('only a supervisor PIN approves a void', async () => {
-    await createUser('Ana', 'cashier', '1111');
-    await createUser('Sup', 'supervisor', '2222');
-    expect(await supervisorByPin('1111')).toBeNull();
-    expect((await supervisorByPin('2222'))!.name).toBe('Sup');
+    await createUser('Ana', 'cashier', '111111');
+    await createUser('Sup', 'supervisor', '222222');
+    expect(await supervisorByPin('111111')).toBeNull();
+    expect((await supervisorByPin('222222'))!.name).toBe('Sup');
   });
 });
 
 describe('roles', () => {
   it('gives each role its screens and powers', async () => {
-    const cashier = await createUser('Ana', 'cashier', '1111');
-    const sup = await createUser('Sup', 'supervisor', '2222');
-    const auditor = await createUser('iQOR', 'auditor', '3333');
-    const kitchen = await createUser('Cook', 'kitchen', '4444');
+    const cashier = await createUser('Ana', 'cashier', '111111');
+    const sup = await createUser('Sup', 'supervisor', '222222');
+    const auditor = await createUser('iQOR', 'auditor', '333333');
+    const kitchen = await createUser('Cook', 'kitchen', '444444');
     expect(can(cashier, 'void')).toBe(false);
     expect(can(sup, 'void')).toBe(true);
     expect(can(kitchen, 'stock')).toBe(true);
     expect(can(kitchen, 'sell')).toBe(false);
     expect(can(auditor, 'stock') || can(auditor, 'sell') || can(auditor, 'editItems')).toBe(false);
-    expect(TABS_FOR.cashier).not.toContain('settings');
-    expect(TABS_FOR.auditor).toEqual(['sales', 'report', 'inventory']);
+    expect(tabsFor('cashier')).not.toContain('settings');
+    expect(tabsFor('auditor')).toEqual(['sales', 'report', 'inventory']);
+  });
+});
+
+describe('6-digit PINs', () => {
+  it('only takes exactly 6 digits for new or changed PINs', async () => {
+    await expect(createUser('Ana', 'cashier', '1234')).rejects.toThrow(/6 digits/);
+    await expect(createUser('Ana', 'cashier', '1234567')).rejects.toThrow(/6 digits/);
+    const u = await createUser('Ana', 'cashier', '123456');
+    await expect(setPin(u, '12345')).rejects.toThrow(/6 digits/);
+  });
+  it('still lets an older 4-digit PIN sign in, so that person can choose a new one', async () => {
+    const u = await createUser('Old', 'cashier', '123456');
+    await db.users.update(u.id!, { pinHash: await hashPin(u.uid!, '4321') }); // made before PINs were 6 digits
+    const old = (await db.users.get(u.id!))!;
+    expect(await checkPin(old, '4321')).toBe(true);
+    await setPin(old, '654321');
+    expect(await checkPin((await db.users.get(u.id!))!, '654321')).toBe(true);
+  });
+});
+
+describe('role access set in Settings', () => {
+  it('follows what the supervisor ticked, and never takes anything from the supervisor', async () => {
+    const kitchen = await createUser('Cook', 'kitchen', '444444');
+    const sup = await createUser('Sup', 'supervisor', '222222');
+    setAccess({
+      access: { kitchen: { tabs: ['inventory'], perms: ['stock', 'void'] }, supervisor: { tabs: ['menu'], perms: [] } },
+      roleNames: { kitchen: 'Kitchen manager' },
+    });
+    expect(tabsFor('kitchen')).toEqual(['inventory']);
+    expect(can(kitchen, 'void')).toBe(true);
+    expect(can(kitchen, 'menu')).toBe(false);
+    expect(ROLE_NAMES.kitchen).toBe('Kitchen manager');
+    expect(ROLE_NAMES.cashier).toBe('Cashier');
+    expect(tabsFor('supervisor')).toContain('settings');
+    expect(can(sup, 'void')).toBe(true);
+    expect(tabsFor('cashier')).toContain('register'); // untouched roles keep the standard pages
+    expect((await supervisorByPin('444444'))!.name).toBe('Cook'); // anyone allowed to void can approve one
   });
 });
 
@@ -84,9 +121,9 @@ describe('works without HTTPS', () => {
   });
   it('locks a name for a minute after 5 wrong PINs', async () => {
     const { lockedFor } = await import('./auth');
-    const u = await createUser('Dani', 'cashier', '1234');
-    for (let i = 0; i < 5; i++) expect(await checkPin(u, '0000')).toBe(false);
+    const u = await createUser('Dani', 'cashier', '123434');
+    for (let i = 0; i < 5; i++) expect(await checkPin(u, '000000')).toBe(false);
     expect(lockedFor(u.uid!)).toBeGreaterThan(50);
-    expect(await checkPin(u, '1234')).toBe(false); // even the right PIN waits
+    expect(await checkPin(u, '123434')).toBe(false); // even the right PIN waits
   });
 });

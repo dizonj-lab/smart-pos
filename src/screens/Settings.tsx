@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { db, resetAll, seedIfEmpty } from '../db';
 import type { VatMode } from '../money';
 import { useSettings, useToast, useUser } from '../ui';
-import { createUser, ROLE_NAMES, setPin, validPin } from '../auth';
+import { createUser, DEFAULT_ROLE_NAMES, permsFor, ROLE_NAMES, ROLES, setPin, tabsFor, validPin, type Perm } from '../auth';
+import type { Tab } from '../App';
 import type { Role } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } from '../sync';
@@ -41,6 +42,7 @@ export default function SettingsScreen() {
             : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload the utak catalog</button></div>}
         </section>
         <UsersPanel />
+        <AccessPanel />
         <SyncPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Look</h2>
@@ -135,7 +137,7 @@ function UsersPanel() {
               <td>
                 <select className="fld" style={{ width: 170, height: 40 }} value={u.role} disabled={!u.active || (u.role === 'supervisor' && supervisors <= 1)} aria-label={`Role of ${u.name}`}
                   onChange={(e) => db.users.update(u.id!, { role: e.target.value as Role })}>
-                  {(Object.keys(ROLE_NAMES) as Role[]).map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
+                  {ROLES.map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
                 </select>
               </td>
               <td className="num">
@@ -160,13 +162,90 @@ function UsersPanel() {
         <label className="f grow">Name<input className="fld" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="f">Role
           <select className="fld" style={{ width: 170 }} value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            {(Object.keys(ROLE_NAMES) as Role[]).map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
+            {ROLES.map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
           </select>
         </label>
-        <label className="f">PIN (4 to 6 digits)<input className="fld" style={{ width: 150 }} type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPinV(e.target.value.replace(/\D/g, '').slice(0, 6))} /></label>
+        <label className="f">PIN (6 digits)<input className="fld" style={{ width: 150 }} type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPinV(e.target.value.replace(/\D/g, '').slice(0, 6))} /></label>
         <button className="btn primary" disabled={!name.trim() || !validPin(pin)} onClick={add}>Add person</button>
       </div>
-      <p className="muted small" style={{ margin: 0 }}>Cashiers sell, open and close their drawer and count stock; voids need a supervisor PIN. Kitchen staff set the menu and log refills and waste. The iQOR auditor can only view sales, the report and inventory. Sales, voids, shifts and stock changes record who did them.</p>
+      <p className="muted small" style={{ margin: 0 }}>Each person has their own 6-digit PIN. Choose what each role can open in "Who can open what" below. Sales, voids, shifts and stock changes record who did them.</p>
+    </section>
+  );
+}
+
+const PAGE_ROWS: [Tab, string][] = [
+  ['register', 'Register'], ['menu', 'Menu'], ['inventory', 'Inventory'], ['sales', 'Sales'],
+  ['report', 'iQOR report'], ['shift', 'Shift and cash count'], ['attendance', 'Attendance'],
+];
+const PERM_ROWS: [Perm, string][] = [
+  ['sell', 'Ring up sales'], ['void', 'Void a sale without asking'], ['menu', 'Set the day\'s menu'],
+  ['stock', 'Stock in, waste and counts'], ['editItems', 'Add items and change prices'], ['team', 'See and fix everyone\'s attendance'],
+];
+
+/** A supervisor picks which pages and actions each role has. Saved in the synced settings, so every tablet follows. */
+function AccessPanel() {
+  const s = useSettings();
+  const toast = useToast();
+  const editable = ROLES.filter((r) => r !== 'supervisor');
+  const put = (r: (typeof ROLES)[number], tabs: Tab[], perms: Perm[]) =>
+    db.settings.put({ ...s, access: { ...s.access, [r]: { tabs, perms } } });
+  const togglePage = (r: (typeof ROLES)[number], t: Tab) => {
+    const tabs = tabsFor(r);
+    const next = tabs.includes(t) ? tabs.filter((x) => x !== t) : [...tabs, t];
+    if (!next.length) return toast({ text: 'Each role needs at least one page.', bad: true });
+    put(r, PAGE_ROWS.map(([k]) => k).filter((k) => next.includes(k)), permsFor(r));
+  };
+  const togglePerm = (r: (typeof ROLES)[number], p: Perm) => {
+    const perms = permsFor(r);
+    put(r, tabsFor(r), perms.includes(p) ? perms.filter((x) => x !== p) : [...perms, p]);
+  };
+  const rename = (r: (typeof ROLES)[number], v: string) => db.settings.put({ ...s, roleNames: { ...s.roleNames, [r]: v } });
+  const reset = () => { db.settings.put({ ...s, access: undefined, roleNames: undefined }); toast({ text: 'Roles are back to the standard setup' }); };
+  const box = (on: boolean, disabled: boolean, label: string, onClick?: () => void) => (
+    <button role="checkbox" aria-checked={on} aria-label={label} disabled={disabled} onClick={onClick}
+      style={{ width: 44, height: 44, borderRadius: 12, fontSize: 22, display: 'grid', placeItems: 'center', margin: '0 auto',
+        background: on ? 'var(--a)' : 'var(--tile)', color: on ? '#fff' : 'var(--mut)', border: '1px solid ' + (on ? 'var(--a)' : 'var(--line)'), opacity: disabled ? 0.55 : 1 }}>
+      {on ? '✓' : ''}
+    </button>
+  );
+  const changed = !!(s.access && Object.keys(s.access).length) || !!(s.roleNames && Object.values(s.roleNames).some((v) => v?.trim()));
+  const row = (label: string, has: (r: (typeof ROLES)[number]) => boolean, flip: (r: (typeof ROLES)[number]) => void) => (
+    <tr key={label}>
+      <td>{label}</td>
+      {ROLES.map((r) => <td key={r} style={{ textAlign: 'center' }}>{box(has(r), r === 'supervisor', `${label} for ${ROLE_NAMES[r]}`, () => flip(r))}</td>)}
+    </tr>
+  );
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, gridColumn: '1 / -1' }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ fontSize: 20 }}>Who can open what</h2>
+        <button className="btn ghost" disabled={!changed} onClick={reset}>Back to standard</button>
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>Tap a box to give or take away a page or an action. You can also rename a role. The supervisor always has everything, and only the supervisor opens Settings. Changes reach every tablet at the next sync.</p>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th></th>
+              {ROLES.map((r) => (
+                <th key={r} style={{ textAlign: 'center', minWidth: 140 }}>
+                  {r === 'supervisor' ? ROLE_NAMES[r] : (
+                    <input className="fld" style={{ height: 40, textAlign: 'center' }} aria-label={`Name of the ${DEFAULT_ROLE_NAMES[r]} role`}
+                      placeholder={DEFAULT_ROLE_NAMES[r]} value={s.roleNames?.[r] ?? ''} onChange={(e) => rename(r, e.target.value)} />
+                  )}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td colSpan={ROLES.length + 1} className="muted small" style={{ paddingTop: 10 }}>Pages</td></tr>
+            {PAGE_ROWS.map(([t, label]) => row(label, (r) => tabsFor(r).includes(t), (r) => togglePage(r, t)))}
+            <tr><td colSpan={ROLES.length + 1} className="muted small" style={{ paddingTop: 10 }}>Actions</td></tr>
+            {PERM_ROWS.map(([p, label]) => row(label, (r) => permsFor(r).includes(p), (r) => togglePerm(r, p)))}
+          </tbody>
+        </table>
+      </div>
+      {editable.some((r) => permsFor(r).includes('sell') && !tabsFor(r).includes('register')) && <p className="small" style={{ margin: 0 }}>Note: a role with "Ring up sales" also needs the Register page.</p>}
     </section>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { checkPin, lockedFor } from '../auth';
+import { can, checkPin, lockedFor } from '../auth';
 import { fixTime, hoursText, isForgotten, minutes, openRecord, punch, records, toCsv, weekStart, type Punch } from '../attendance';
 import { db, type Attendance, type User } from '../db';
 import { useToast, useUser } from '../ui';
@@ -73,9 +73,9 @@ export function AttendanceKiosk({ onExit }: { onExit?: () => void }) {
   useEffect(() => { if (!result) return; const t = setTimeout(reset, 20_000); return () => clearTimeout(t); }, [result]);
   const nextIsOut = who ? working.has(who.uid!) : false;
 
-  const enter = async () => {
+  const enter = async (v = pin) => {
     if (!who) return;
-    if (!(await checkPin(who, pin))) {
+    if (!(await checkPin(who, v))) {
       const wait = lockedFor(who.uid!);
       toast({ text: wait ? `Too many wrong PINs. Wait ${wait} seconds.` : 'Wrong PIN. Try again.', bad: true });
       return setPin('');
@@ -132,7 +132,7 @@ export default function AttendanceTab() {
   const user = useUser()!;
   const toast = useToast();
   const open = useLiveQuery(() => openRecord(user.uid!), [user.uid]);
-  if (user.role !== 'supervisor') {
+  if (!can(user, 'team')) {
     return (
       <>
         <div className="head"><div className="grow"><div className="muted small">Only you can see your records</div><h1 style={{ fontSize: 28 }}>My attendance</h1></div>
