@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { ROLE_NAMES, signIn, TABS_FOR } from './auth';
 import { db, type User } from './db';
 import Lock from './screens/Lock';
+import AttendanceTab, { AttendanceKiosk } from './screens/Attendance';
 import Register from './screens/Register';
 import Inventory from './screens/Inventory';
 import Sales from './screens/Sales';
@@ -12,7 +13,7 @@ import Menu from './screens/Menu';
 import Report from './screens/Report';
 import { Toast, ToastContext, UserContext, useSettings, type ToastMsg } from './ui';
 
-export type Tab = 'register' | 'menu' | 'inventory' | 'sales' | 'report' | 'shift' | 'settings';
+export type Tab = 'register' | 'menu' | 'inventory' | 'sales' | 'report' | 'shift' | 'attendance' | 'settings';
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'register', label: 'Register', icon: 'M3 4h2l2.5 11h11L21 7H6' },
   { id: 'menu', label: 'Menu', icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
@@ -20,6 +21,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'sales', label: 'Sales', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
   { id: 'report', label: 'Report', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5' },
   { id: 'shift', label: 'Shift', icon: 'M2 6h20v12H2zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z' },
+  { id: 'attendance', label: 'Attendance', icon: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z' },
   { id: 'settings', label: 'Settings', icon: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' },
 ];
 
@@ -28,6 +30,9 @@ export default function App() {
   const [toast, setToast] = useState<ToastMsg | null>(null);
   const show = (t: ToastMsg) => { setToast(t); setTimeout(() => setToast((cur) => (cur === t ? null : cur)), 3500); };
   const [userId, setUserId] = useState<number | null>(null);
+  // #attendance opens the attendance page on its own, e.g. on a tablet by the door.
+  const [kiosk, setKiosk] = useState(() => location.hash === '#attendance');
+  useEffect(() => { const f = () => setKiosk(location.hash === '#attendance'); window.addEventListener('hashchange', f); return () => window.removeEventListener('hashchange', f); }, []);
   // Live, so a role change or a deactivation on another tablet takes effect here too.
   const user = useLiveQuery(async () => (userId === null ? null : (await db.users.get(userId)) ?? null), [userId]);
   const lockMinutes = useSettings().lockMinutes ?? 15;
@@ -45,10 +50,18 @@ export default function App() {
   }, [userId, lockMinutes]);
 
   const tabs = user ? TABS.filter((t) => TABS_FOR[user.role].includes(t.id)) : [];
+  if (kiosk) {
+    return (
+      <ToastContext.Provider value={show}>
+        <AttendanceKiosk onExit={() => { location.hash = ''; setKiosk(false); }} />
+        {toast && <Toast msg={toast} />}
+      </ToastContext.Provider>
+    );
+  }
   if (!user) {
     return (
       <ToastContext.Provider value={show}>
-        {user === null && <Lock onSignIn={enter} />}
+        {user === null && <Lock onSignIn={enter} onAttendance={() => { location.hash = 'attendance'; setKiosk(true); }} />}
         {toast && <Toast msg={toast} />}
       </ToastContext.Provider>
     );
@@ -81,6 +94,7 @@ export default function App() {
           {tab === 'inventory' && <Inventory />}
           {tab === 'sales' && <Sales />}
           {tab === 'report' && <Report />}
+          {tab === 'attendance' && <AttendanceTab />}
           {tab === 'settings' && <SettingsScreen />}
         </div>
       </div>

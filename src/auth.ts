@@ -12,9 +12,9 @@ import { sha256Hex } from './sha256';
 export const ROLE_NAMES: Record<Role, string> = { supervisor: 'Supervisor', cashier: 'Cashier', kitchen: 'Kitchen', auditor: 'iQOR auditor' };
 
 export const TABS_FOR: Record<Role, Tab[]> = {
-  supervisor: ['register', 'menu', 'inventory', 'sales', 'report', 'shift', 'settings'],
-  cashier: ['register', 'menu', 'sales', 'shift'],
-  kitchen: ['menu', 'inventory'],
+  supervisor: ['register', 'menu', 'inventory', 'sales', 'report', 'shift', 'attendance', 'settings'],
+  cashier: ['register', 'menu', 'sales', 'shift', 'attendance'],
+  kitchen: ['menu', 'inventory', 'attendance'],
   auditor: ['sales', 'report', 'inventory'],
 };
 

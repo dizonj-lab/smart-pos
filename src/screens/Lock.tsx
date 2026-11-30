@@ -27,7 +27,7 @@ export function PinPad({ value, onChange, onEnter, label = 'PIN' }: { value: str
 }
 
 /** Shown when nobody is signed in: pick your name, enter your PIN. On a brand-new outlet, create the first supervisor. */
-export default function Lock({ onSignIn }: { onSignIn: (u: User) => void }) {
+export default function Lock({ onSignIn, onAttendance }: { onSignIn: (u: User) => void; onAttendance?: () => void }) {
   const toast = useToast();
   const users = useLiveQuery(() => db.users.filter((u) => u.active).sortBy('name'), []);
   const status = useLiveQuery(() => getSyncStatus(), []);
@@ -75,8 +75,9 @@ export default function Lock({ onSignIn }: { onSignIn: (u: User) => void }) {
         <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="row" style={{ gap: 12 }}>
             <div className="logo" style={{ width: 44, height: 44, borderRadius: 99, background: '#000', color: '#fff', display: 'grid', placeItems: 'center', fontFamily: 'Fraunces, serif', fontSize: 20 }}>K</div>
-            <div><h1 style={{ fontSize: 24 }}>Who's working?</h1><div className="muted small">Tap your name, then enter your PIN</div></div>
+            <div className="grow"><h1 style={{ fontSize: 24 }}>Who's working?</h1><div className="muted small">Tap your name, then enter your PIN</div></div>
           </div>
+          {onAttendance && <button className="btn" onClick={onAttendance} style={{ height: 64, fontSize: 20, background: 'rgba(21,128,61,.35)', borderColor: 'transparent' }}>⏱  Time in / Time out</button>}
           <div className="scroll" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8, maxHeight: 360 }}>
             {users.map((u) => (
               <button key={u.id} className="card" aria-pressed={who?.id === u.id} onClick={() => { setWho(u); setPin(''); }}
