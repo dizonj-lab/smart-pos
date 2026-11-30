@@ -18,6 +18,8 @@ services:
     container_name: smart-pos-sync
     environment:
       SYNC_KEY: ${SYNC_KEY:-}  # optional; when set, tablets need the same key in Settings
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}  # optional; turns on the AI helper (Ask page) for supervisors
+      AI_MODEL: ${AI_MODEL:-}  # optional; defaults to claude-opus-5-5
     volumes:
       - ./data/sync:/data  # the database and its backups live here on Buddy's
     restart: unless-stopped

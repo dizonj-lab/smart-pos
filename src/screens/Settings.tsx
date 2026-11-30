@@ -195,7 +195,7 @@ function UsersPanel() {
 }
 
 const PAGE_ROWS: [Tab, string][] = [
-  ['register', 'Register'], ['kitchen', 'Kitchen'], ['menu', 'Menu'], ['inventory', 'Inventory'], ['sales', 'Sales'], ['monitor', 'Sales monitor'],
+  ['register', 'Register'], ['kitchen', 'Kitchen'], ['menu', 'Menu'], ['inventory', 'Inventory'], ['sales', 'Sales'], ['monitor', 'Sales monitor'], ['ask', 'Ask (AI helper)'],
   ['report', 'iQOR report'], ['shift', 'Shift and cash count'], ['attendance', 'Attendance'],
 ];
 const PERM_ROWS: [Perm, string][] = [
