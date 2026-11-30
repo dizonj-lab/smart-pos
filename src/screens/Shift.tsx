@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { checkPin, lockedFor, ROLE_NAMES } from '../auth';
-import { closeShift, countAll, currentShift, db, openShift, summarizeShift, type ShiftSummary, type User } from '../db';
+import { closeShift, countAll, currentShift, db, logNoSale, openShift, summarizeShift, type ShiftSummary, type User } from '../db';
 import { peso } from '../money';
 import { toCentavos, useItems, useSettings, useStock, useToast, useUser } from '../ui';
 import { PinPad } from './Lock';
@@ -55,7 +55,7 @@ export default function Shift() {
 
   return (
     <>
-      <Head sub={`${shift.shiftName ? shift.shiftName + ' · ' : ''}Shift open since ${new Date(shift.openedAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} · float ${peso(shift.float)}`} />
+      <Head sub={`${shift.shiftName ? shift.shiftName + ' · ' : ''}Shift open since ${new Date(shift.openedAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} · float ${peso(shift.float)}`}><NoSaleButton count={shift.noSales?.length ?? 0} /></Head>
       <div className="row" style={{ alignItems: 'stretch', gap: 14, flex: 1, minHeight: 0 }}>
         {summary && <CloseDrawer summary={summary} />}
         <StockCount />
@@ -220,8 +220,8 @@ function CloseDrawer({ summary }: { summary: ShiftSummary }) {
   );
 }
 
-function Head({ sub }: { sub: string }) {
-  return <div className="head"><div className="grow"><div className="muted small">{sub}</div><h1 style={{ fontSize: 28 }}>Shift and cash drawer</h1></div></div>;
+function Head({ sub, children }: { sub: string; children?: ReactNode }) {
+  return <div className="head"><div className="grow"><div className="muted small">{sub}</div><h1 style={{ fontSize: 28 }}>Shift and cash drawer</h1></div>{children}</div>;
 }
 
 function Line({ l, r, muted, bold }: { l: string; r: string; muted?: boolean; bold?: boolean }) {
@@ -300,3 +300,37 @@ function StockCount() {
   );
 }
 
+
+const NO_SALE_REASONS = ['Change for a big bill', 'Fix a wrong payment', 'Add or remove cash for a supervisor', 'Check the drawer'];
+
+/** Opening the drawer without a sale is allowed, but every time is logged with a reason and shows on the night's checks. */
+function NoSaleButton({ count }: { count: number }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState('');
+  const save = async () => {
+    try { await logNoSale(reason); toast({ text: 'Logged. You can open the drawer now.' }); setOpen(false); setReason(''); }
+    catch (e) { toast({ text: (e as Error).message, bad: true }); }
+  };
+  return (
+    <>
+      <button className="btn" onClick={() => setOpen(true)}>Open drawer, no sale{count ? ` (${count})` : ''}</button>
+      {open && (
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="Open drawer without a sale">
+          <div className="glass" style={{ width: 460, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <h2 style={{ fontSize: 22 }}>Open the drawer without a sale?</h2>
+            <p className="muted" style={{ margin: 0 }}>This is saved with your name and the time, and the supervisor sees it in tonight's checks.</p>
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              {NO_SALE_REASONS.map((r) => <button key={r} className={'pill' + (reason === r ? ' on' : '')} aria-pressed={reason === r} onClick={() => setReason(r)}>{r}</button>)}
+            </div>
+            <label className="f">Reason<input className="fld" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Pick one above or type it" /></label>
+            <div className="row">
+              <button className="btn grow" onClick={() => { setOpen(false); setReason(''); }}>Cancel</button>
+              <button className="btn primary grow" disabled={!reason.trim()} onClick={save}>Log and open</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

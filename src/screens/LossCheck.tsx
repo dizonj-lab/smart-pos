@@ -1,11 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { lossCheck } from '../leak';
+import { nightFlags } from '../flags';
 import { peso } from '../money';
 
 /** Owner and auditor view: signs of food served without a sale, and of cash leaving the drawer. */
 export default function LossCheckPanel({ day }: { day: string }) {
   const c = useLiveQuery(async () => { await Promise.all([db.moves.count(), db.sales.count(), db.shifts.count()]); return lossCheck(day); }, [day]);
+  const flags = useLiveQuery(async () => { await Promise.all([db.sales.count(), db.shifts.count()]); return nightFlags(day); }, [day]) ?? [];
   if (!c) return null;
   const tone = c.level === 'check' ? { bg: 'rgba(220,60,60,.22)', fg: 'var(--bad)', t: 'Worth checking tonight' } : c.level === 'watch' ? { bg: 'rgba(245,158,11,.22)', fg: 'var(--warn)', t: 'Keep an eye on it' } : { bg: 'rgba(21,128,61,.26)', fg: 'var(--ok)', t: 'Nothing missing' };
   return (
@@ -34,6 +36,14 @@ export default function LossCheckPanel({ day }: { day: string }) {
           <thead><tr><th>Person</th><th className="num">Sales</th><th className="num">Voids</th><th className="num">Senior/PWD</th><th className="num">Drawer short</th></tr></thead>
           <tbody>{c.people.map((p) => <tr key={p.name}><td>{p.name}</td><td className="num">{p.sales}</td><td className="num">{p.voids ? `${p.voids} · ${peso(p.voided)}` : '0'}</td><td className="num">{p.discounts}</td><td className="num" style={{ color: p.short ? 'var(--bad)' : undefined }}>{p.short ? peso(p.short) : '—'}</td></tr>)}</tbody>
         </table>
+      )}
+      {flags.length > 0 && (
+        <div>
+          <strong>Worth asking about</strong>
+          <ul style={{ margin: '6px 0 0', paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {flags.map((f, i) => <li key={i} style={{ color: f.level === 'warn' ? 'var(--warn)' : undefined }}>{f.text}</li>)}
+          </ul>
+        </div>
       )}
       <span className="muted small">No single number proves anything. Look for the same person showing up night after night, and compare with the kitchen's cook log.</span>
     </section>

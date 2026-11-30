@@ -64,6 +64,7 @@ export interface Sale extends Synced {
   shiftId?: number;
   by?: string; // who rang it up
   voidBy?: string; // supervisor who approved the void
+  voidAskedBy?: string; // who was signed in when the void was made
   servedAt?: number; // when the kitchen marked the order done
 }
 
@@ -86,7 +87,11 @@ export interface Shift extends Synced {
   count2?: number; count2By?: string;
   recounted?: boolean; // the two counts differed, so both counted again together and `counted` is that agreed count
   blind?: boolean; // the expected cash was hidden while counting
+  noSales?: NoSale[]; // times the drawer was opened without a sale
 }
+
+/** The drawer opened without a sale, e.g. to give change for a big bill. */
+export interface NoSale { at: number; by?: string; reason: string }
 
 /** How the drawer was counted at close. */
 export interface CloseCounts { count1: number; count1By?: string; count2?: number; count2By?: string; recounted?: boolean; blind?: boolean }
@@ -406,7 +411,7 @@ export async function voidSale(id: number, reason: string, approvedBy?: string) 
     const s = await db.sales.get(id);
     if (!s) throw new Error('Sale not found');
     if (s.status === 'void') throw new Error(`Sale #${s.no} is already void`);
-    await db.sales.update(id, { status: 'void', voidReason: reason.trim(), voidAt: Date.now(), voidBy: approvedBy ?? actor?.name });
+    await db.sales.update(id, { status: 'void', voidReason: reason.trim(), voidAt: Date.now(), voidBy: approvedBy ?? actor?.name, voidAskedBy: actor?.name });
     for (const l of s.lines) {
       const item = await db.items.get(l.itemId);
       if (item?.trackStock) await db.moves.add({ itemId: l.itemId, type: 'void', qty: portions(l), at: Date.now(), day, note: `Void #${s.no}: ${reason.trim()}` });
@@ -421,6 +426,16 @@ async function openShiftIn() {
   return (await db.shifts.toArray()).find((x) => !x.closedAt && (!x.device || x.device === DEVICE));
 }
 export const currentShift = () => openShiftIn();
+
+/** Logs opening the drawer without a sale on this tablet's open shift. */
+export async function logNoSale(reason: string) {
+  if (!reason.trim()) throw new Error('Say why the drawer is opened');
+  const sh = await currentShift();
+  if (!sh) throw new Error('Open a shift first');
+  const entry: NoSale = { at: Date.now(), by: actor?.name, reason: reason.trim() };
+  await db.shifts.update(sh.id!, { noSales: [...(sh.noSales ?? []), entry] });
+  return entry;
+}
 
 export async function openShift(float: number, template?: ShiftTemplate) {
   if (!Number.isInteger(float) || float < 0) throw new Error('Float must be zero or more');
