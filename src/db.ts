@@ -135,6 +135,7 @@ export interface Settings extends Synced {
   roleNames?: Partial<Record<Role, string>>;
   shifts?: ShiftTemplate[]; // named shifts with start and end times (default: PM shift 7 PM to 6 AM, Day shift 4 AM to 12 PM)
   dayStartsWith?: string; // id of the shift that starts the business day
+  receipt?: Partial<import('./receipt').ReceiptConfig>; // receipt header, footer and what shows on it
   billButtons?: boolean; // checkout shows +₱20 … +₱1,000 buttons that add up the cash handed over (default on)
   qrImage?: string; // the store's GCash for Business QR, as a small data URL (synced to every tablet)
   qrHeading?: string; // shown above the QR at checkout

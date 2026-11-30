@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { recordSale, StockError, type PayMethod, type Payment as Part, type Sale } from '../db';
+import { db, recordSale, StockError, type PayMethod, type Payment as Part, type Sale } from '../db';
 import { computeTotals, peso, type DiscountKind, type Line } from '../money';
 import { toCentavos, useSettings, useToast } from '../ui';
 import { addBill, BILLS } from '../cash';
+import { ReceiptBody, receiptOf } from '../receipt';
+import { useLiveQuery } from 'dexie-react-hooks';
 
 const METHODS: { id: PayMethod; label: string; sub: string }[] = [
   { id: 'cash', label: 'Cash', sub: 'Drawer opens' },
@@ -85,7 +87,7 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
     }
   };
 
-  if (done) return <Receipt sale={done} outlet={s.outlet} onNext={onDone} />;
+  if (done) return <Receipt sale={done} onNext={onDone} />;
 
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label="Payment">
@@ -201,33 +203,13 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
   );
 }
 
-function Receipt({ sale, outlet, onNext }: { sale: Sale; outlet: string; onNext: () => void }) {
-  const name = (m: PayMethod) => METHODS.find((x) => x.id === m)?.label ?? m;
+function Receipt({ sale, onNext }: { sale: Sale; onNext: () => void }) {
+  const settings = useSettings();
   const cashPart = sale.payments.find((p) => p.method === 'cash');
   const changeGiven = cashPart?.tendered !== undefined ? cashPart.tendered - cashPart.amount : undefined;
-  const body = (
-    <div id="receipt">
-      <div className="c"><strong>KUSINAKU</strong><br />{outlet}<br />Sale #{sale.no} · {sale.mode}<br />{new Date(sale.at).toLocaleString('en-PH')}</div>
-      <hr />
-      {sale.lines.map((l, i) => <div key={i} className="r"><span>{l.qty} {l.name}</span><span>{(l.qty * l.price / 100).toFixed(2)}</span></div>)}
-      <hr />
-      {sale.discount !== 'none' && <div className="r"><span>{sale.discount === 'senior' ? 'Senior' : 'PWD'} disc.</span><span>-{(sale.totals.discount / 100).toFixed(2)}</span></div>}
-      <div className="r"><strong>TOTAL</strong><strong>{(sale.totals.due / 100).toFixed(2)}</strong></div>
-      <div className="r"><span>VATable</span><span>{(sale.totals.vatableSales / 100).toFixed(2)}</span></div>
-      <div className="r"><span>VAT</span><span>{(sale.totals.vat / 100).toFixed(2)}</span></div>
-      <div className="r"><span>VAT-exempt</span><span>{(sale.totals.vatExemptSales / 100).toFixed(2)}</span></div>
-      {sale.payments.map((p, i) => (
-        <div key={i}>
-          <div className="r"><span>{name(p.method)}</span><span>{((p.tendered ?? p.amount) / 100).toFixed(2)}</span></div>
-          {p.reference && <div>Ref: {p.reference}</div>}
-          {p.stub && <div>Stub: {p.stub.color} #{p.stub.serial}</div>}
-        </div>
-      ))}
-      {changeGiven !== undefined && <div className="r"><span>Change</span><span>{(changeGiven / 100).toFixed(2)}</span></div>}
-      <hr />
-      <div className="c">This is not an official receipt.<br />Salamat!</div>
-    </div>
-  );
+  const shift = useLiveQuery(() => (sale.shiftId !== undefined ? db.shifts.get(sale.shiftId) : undefined), [sale.shiftId]);
+  // Print by itself after every sale when that is switched on in Settings › Receipt.
+  useEffect(() => { if (receiptOf(settings).autoPrint) { const t = setTimeout(() => window.print(), 300); return () => clearTimeout(t); } }, []);
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label="Sale complete">
       <div className="glass" style={{ width: 420, padding: 24, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', textAlign: 'center' }}>
@@ -239,7 +221,7 @@ function Receipt({ sale, outlet, onNext }: { sale: Sale; outlet: string; onNext:
           <button className="btn primary grow" onClick={onNext}>New order</button>
         </div>
       </div>
-      {createPortal(body, document.body)}
+      {createPortal(<ReceiptBody sale={sale} settings={settings} shiftName={shift?.shiftName} printable />, document.body)}
     </div>
   );
 }

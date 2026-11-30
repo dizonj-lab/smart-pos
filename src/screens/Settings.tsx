@@ -8,6 +8,8 @@ import type { Tab } from '../App';
 import type { Role } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { shrinkImage } from '../cash';
+import { createPortal } from 'react-dom';
+import { ReceiptBody, receiptOf, SAMPLE_SALE, type ReceiptConfig } from '../receipt';
 import { businessHours, crossesMidnight, DEFAULT_SHIFTS, describeShift, validateShifts, type ShiftTemplate } from '../shifts';
 import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } from '../sync';
 import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
@@ -46,6 +48,7 @@ export default function SettingsScreen() {
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
             : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload the utak catalog</button></div>}
         </section>
+        <ReceiptPanel />
         <ShiftsPanel />
         <QrPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -369,6 +372,59 @@ function ShiftsPanel() {
         <button className="btn primary grow" disabled={!dirty} onClick={save}>Save shifts</button>
         {dirty && <button className="btn grow" onClick={() => { setList(null); setFirstId(undefined); }}>Cancel</button>}
       </div>
+    </section>
+  );
+}
+
+/** Receipt header, footer and what prints on it, with a live preview and a test print. */
+function ReceiptPanel() {
+  const s = useSettings();
+  const toast = useToast();
+  const r = receiptOf(s);
+  const [printing, setPrinting] = useState(false);
+  const save = (patch: Partial<ReceiptConfig>) => db.settings.put({ ...s, receipt: { ...r, ...patch } });
+  const text = (k: keyof ReceiptConfig, label: string, ph = '') => (
+    <label className="f">{label}<input className="fld" placeholder={ph} defaultValue={String(r[k] ?? '')} onBlur={(e) => save({ [k]: e.target.value.trim() } as Partial<ReceiptConfig>)} /></label>
+  );
+  const toggle = (k: keyof ReceiptConfig, label: string, sub: string) => (
+    <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={!!r[k]} onChange={(e) => save({ [k]: e.target.checked } as Partial<ReceiptConfig>)} />
+      <span><strong>{label}</strong><div className="muted small">{sub}</div></span></label>
+  );
+  const testPrint = () => { setPrinting(true); setTimeout(() => { window.print(); setPrinting(false); }, 100); };
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, gridColumn: '1 / -1' }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <h2 style={{ fontSize: 20 }}>Receipt</h2>
+        <button className="btn" onClick={testPrint}>Print a test receipt</button>
+      </div>
+      <div className="row" style={{ alignItems: 'flex-start', gap: 18, flexWrap: 'wrap' }}>
+        <div className="grow" style={{ minWidth: 280, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            {text('storeName', 'Store name', 'KUSINAKU')}
+            {text('branch', 'Branch or site', s.outlet)}
+            {text('address', 'Address', 'Street, City')}
+            {text('tinPhone', 'TIN and phone', 'TIN 000-000-000 · 0917 000 0000')}
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            {toggle('showCashier', 'Cashier name', 'Who rang up the order')}
+            {toggle('showOrderType', 'Dine-in or take-out', 'Order type')}
+            {toggle('showShift', 'Shift name', 'For example PM shift')}
+            {toggle('showVat', 'VAT lines', 'VATable, VAT and VAT-exempt')}
+            {toggle('autoPrint', 'Print after every sale', 'Off: the cashier taps Print receipt')}
+          </div>
+          {text('thanks', 'Thank-you line', 'Salamat po! Come again.')}
+          {text('note', 'Extra note (optional)', 'This is not an official receipt.')}
+          <div className="row" role="group" aria-label="Paper size">
+            <span className="muted small">Paper</span>
+            {(['80', '58'] as const).map((p) => <button key={p} className={'pill' + (r.paper === p ? ' on' : '')} aria-pressed={r.paper === p} onClick={() => save({ paper: p })}>{p} mm</button>)}
+          </div>
+        </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
+          <span className="muted small">Preview · {r.paper} mm</span>
+          <ReceiptBody sale={{ ...SAMPLE_SALE, at: Date.now() }} settings={s} shiftName="PM shift" />
+        </div>
+      </div>
+      {printing && createPortal(<ReceiptBody sale={{ ...SAMPLE_SALE, at: Date.now() }} settings={s} shiftName="PM shift" printable />, document.body)}
     </section>
   );
 }
