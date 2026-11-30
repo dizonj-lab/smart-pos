@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { applyUpdate, describeBuild, fetchRemote, isNewer, type Remote } from '../version';
 import { db, resetAll, seedIfEmpty } from '../db';
 import type { VatMode } from '../money';
 import { useSettings, useToast, useUser } from '../ui';
@@ -35,6 +36,8 @@ export default function SettingsScreen() {
           <label className="f">iQOR email for the daily report<input className="fld" type="email" inputMode="email" placeholder="name@iqor.com" defaultValue={s.iqorEmail ?? ''} onBlur={(e) => save({ iqorEmail: e.target.value.trim() })} /></label>
           <label className="f">Stub colors (comma separated, set by iQOR)<input className="fld" defaultValue={s.stubColors.join(', ')} onBlur={(e) => save({ stubColors: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></label>
           <p className="muted small" style={{ margin: 0 }}>Receipts print on 80 mm paper through the browser's print dialog. The cash drawer is cabled to the printer, so it opens when the printer is set to kick the drawer on each print. Direct Bluetooth printing comes in a later build.</p>
+          <h2 style={{ fontSize: 20, marginTop: 8 }}>About this app</h2>
+          <AboutVersion />
           <h2 style={{ fontSize: 20, marginTop: 8 }}>Prototype data</h2>
           <p className="muted small" style={{ margin: 0 }}>Resetting deletes this tablet's sales, stock and menus, and reloads the item catalog from the utak export. With sync on, everything the outlet has synced comes back on the next sync.</p>
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
@@ -168,5 +171,29 @@ function UsersPanel() {
       </div>
       <p className="muted small" style={{ margin: 0 }}>Cashiers sell, open and close their drawer and count stock; voids need a supervisor PIN. Kitchen staff set the menu and log refills and waste. The iQOR auditor can only view sales, the report and inventory. Sales, voids, shifts and stock changes record who did them.</p>
     </section>
+  );
+}
+
+/** Shows the running build and checks the server for a newer one. */
+function AboutVersion() {
+  const [state, setState] = useState<'idle' | 'checking' | 'latest' | 'newer' | 'offline'>('idle');
+  const [remote, setRemote] = useState<Remote | null>(null);
+  const check = async () => {
+    setState('checking');
+    const r = await fetchRemote();
+    setRemote(r);
+    setState(!r ? 'offline' : isNewer(r) ? 'newer' : 'latest');
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}><span className="muted">Running on this tablet</span><strong>{describeBuild()}</strong></div>
+      {state === 'newer' && remote && <div className="row" style={{ justifyContent: 'space-between' }}><span>Available on the server</span><strong>{describeBuild(remote)}</strong></div>}
+      <div className="row">
+        <button className="btn grow" onClick={check} disabled={state === 'checking'}>{state === 'checking' ? 'Checking…' : 'Check for update'}</button>
+        {state === 'newer' && <button className="btn primary grow" onClick={applyUpdate}>Update now</button>}
+      </div>
+      {state === 'latest' && <span className="chip ok" style={{ alignSelf: 'flex-start' }}>This tablet has the latest version</span>}
+      {state === 'offline' && <span className="chip warn" style={{ alignSelf: 'flex-start' }}>Could not reach the server. Try again on the Wi-Fi.</span>}
+    </div>
   );
 }

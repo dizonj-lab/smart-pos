@@ -1,6 +1,9 @@
 services:
   smart-pos:
-    build: .
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-}  # set by scripts/update.sh so the app shows which commit it runs
     image: smart-pos:latest
     container_name: smart-pos
     ports:

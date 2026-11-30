@@ -33,6 +33,26 @@ The tablet must open the app over HTTPS (or localhost) for the camera and offlin
 
 Multi-tablet sync, the GCash API, direct Bluetooth printing, and user logins.
 
+## Versions and updates
+
+Every build has a version, shown at the bottom of the sign-in screen and in Settings › About this app,
+for example `v0.2.0 · built Nov 30, 2026, 1:05 PM · b664234` (package version, build time, commit).
+
+To update Buddy's, run:
+
+```
+sh ~/smart-pos/scripts/update.sh
+```
+
+It pulls the latest code, rebuilds with the commit stamped in, and prints the version now being served.
+Open tablets check for a new build every minute (and whenever the screen wakes up):
+on the sign-in screen they update by themselves; while someone is working they show "New version ready · Update now".
+Settings › About this app also has "Check for update".
+
+Why this was needed: tablets kept running the old build until someone reloaded, and the address they open (`/`)
+could be cached by the browser. Now `/`, `index.html`, `sw.js` and `version.json` are never cached,
+and each build installs a fresh offline cache.
+
 ## Run it in Docker
 
 ```
