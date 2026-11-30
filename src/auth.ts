@@ -14,10 +14,10 @@ export const DEFAULT_ROLE_NAMES: Record<Role, string> = { supervisor: 'Superviso
 
 /** The pages each role opens unless a supervisor changes it in Settings. */
 export const DEFAULT_TABS: Record<Role, Tab[]> = {
-  supervisor: ['register', 'kitchen', 'menu', 'inventory', 'sales', 'report', 'shift', 'attendance', 'settings'],
+  supervisor: ['register', 'kitchen', 'menu', 'inventory', 'sales', 'monitor', 'report', 'shift', 'attendance', 'settings'],
   cashier: ['register', 'menu', 'sales', 'shift', 'attendance'],
   kitchen: ['kitchen', 'menu', 'inventory', 'attendance'],
-  auditor: ['sales', 'report', 'inventory'],
+  auditor: ['sales', 'monitor', 'report', 'inventory'],
 };
 
 export type Perm = 'void' | 'editItems' | 'stock' | 'menu' | 'settings' | 'sell' | 'team';

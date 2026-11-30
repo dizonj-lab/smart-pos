@@ -53,7 +53,7 @@ describe('roles', () => {
     expect(can(kitchen, 'sell')).toBe(false);
     expect(can(auditor, 'stock') || can(auditor, 'sell') || can(auditor, 'editItems')).toBe(false);
     expect(tabsFor('cashier')).not.toContain('settings');
-    expect(tabsFor('auditor')).toEqual(['sales', 'report', 'inventory']);
+    expect(tabsFor('auditor')).toEqual(['sales', 'monitor', 'report', 'inventory']);
   });
 });
 
