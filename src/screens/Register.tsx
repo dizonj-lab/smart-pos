@@ -9,6 +9,7 @@ import WebOrders from './WebOrders';
 import { servingText } from '../photo';
 import { swatch, useItems, useSettings, useStock, useToast, useUser } from '../ui';
 import Payment from './Payment';
+import { DeliveryButton } from './Deliveries';
 
 export default function Register({ go }: { go: (t: Tab) => void }) {
   const [day, setDay] = useState('');
@@ -90,6 +91,7 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
               Online orders{orders.length ? ` (${fresh ? `${fresh} new` : orders.length})` : ''}
             </button>
           )}
+          <DeliveryButton />
           <input className="fld" style={{ width: 280 }} placeholder="Search menu" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search menu" />
         </div>
         {shift === null && (

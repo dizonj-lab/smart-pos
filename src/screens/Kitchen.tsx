@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import { kitchenView, markServed, type DishPlan, type KitchenView } from '../kitchen';
-import { useToast } from '../ui';
+import { freshness } from '../batches';
+import { useSettings, useToast } from '../ui';
+import { DeliveryForm, DeliveryList } from './Deliveries';
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
 const dur = (min: number) => (min < 60 ? `${Math.round(min)}m` : `${Math.floor(min / 60)}h ${Math.round(min % 60)}m`);
@@ -10,7 +12,7 @@ const COLORS: Record<DishPlan['status'], string> = { ok: 'rgba(34,197,94,.55)', 
 
 /** Kitchen screen: what to cook next, how fast orders come in, and the open tickets. */
 export default function Kitchen() {
-  const [view, setView] = useState<'plan' | 'tickets'>('plan');
+  const [view, setView] = useState<'plan' | 'tickets' | 'deliveries'>('plan');
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const k = useLiveQuery(async () => { await Promise.all([db.sales.count(), db.moves.count(), db.shifts.count()]); return kitchenView(now); }, [now]);
@@ -21,13 +23,14 @@ export default function Kitchen() {
       <div className="head">
         <div className="grow"><div className="muted small">Tonight's orders, live</div><h1 style={{ fontSize: 28 }}>Kitchen</h1></div>
         <div className="row" role="tablist" aria-label="Kitchen view">
-          {([['plan', 'Cook plan'], ['tickets', `Tickets (${k.tickets.length})`]] as const).map(([v, l]) => (
+          {([['plan', 'Cook plan'], ['deliveries', 'Deliveries'], ['tickets', `Tickets (${k.tickets.length})`]] as const).map(([v, l]) => (
             <button key={v} role="tab" aria-selected={view === v} className={'btn' + (view === v ? ' primary' : '')} style={{ height: 48, fontSize: 17 }} onClick={() => setView(v)}>{l}</button>
           ))}
         </div>
       </div>
-      <VelocityStrip k={k} now={now} />
-      {view === 'plan' ? <CookPlan dishes={k.dishes} /> : <Tickets k={k} now={now} />}
+      {view !== 'deliveries' && <VelocityStrip k={k} now={now} />}
+      {view === 'plan' && <SendMore k={k} />}
+      {view === 'plan' ? <CookPlan dishes={k.dishes} now={now} /> : view === 'deliveries' ? <Deliveries /> : <Tickets k={k} now={now} />}
     </>
   );
 }
@@ -57,7 +60,7 @@ function VelocityStrip({ k, now }: { k: KitchenView; now: number }) {
   );
 }
 
-function CookPlan({ dishes }: { dishes: DishPlan[] }) {
+function CookPlan({ dishes, now }: { dishes: DishPlan[]; now: number }) {
   if (!dishes.length) return <section className="glass" style={{ padding: 24 }}><p className="muted" style={{ margin: 0, fontSize: 18 }}>No menu for tonight yet. Set it on the Menu page, and the dishes appear here with what's ordered and what's left.</p></section>;
   const most = Math.max(1, ...dishes.map((d) => d.ordered + (d.left ?? 0)));
   return (
@@ -70,7 +73,12 @@ function CookPlan({ dishes }: { dishes: DishPlan[] }) {
         const label = d.status === 'out' ? 'Sold out · cook more?' : d.status === 'low' ? `Low · ${d.left} left` : d.status === 'untracked' ? 'Stock not tracked' : `OK · ${d.left} left`;
         return (
           <div key={d.itemId} style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 1.2fr) 3fr minmax(170px, 1fr)', gap: 14, alignItems: 'center' }}>
-            <div><strong style={{ fontSize: 18 }}>{d.name}</strong><div className="muted small">{d.perHour > 0 ? `${d.perHour.toFixed(1)} per hour` : 'no orders yet'}{d.runsOutMin !== null ? ` · runs out in ~${dur(d.runsOutMin)}` : ''}</div></div>
+            <div>
+              <strong style={{ fontSize: 18 }}>{d.name}</strong>
+              <div className="muted small">{d.perHour > 0 ? `${d.perHour.toFixed(1)} per hour` : 'no orders yet'}{d.runsOutMin !== null ? ` · runs out ~${time(now + d.runsOutMin * 60_000)}` : ''}</div>
+              {d.delivered > 0 && <div className="muted small">{d.delivered} delivered in {d.trays.filter((t) => !t.carried).length} batch{d.trays.filter((t) => !t.carried).length === 1 ? '' : 'es'}</div>}
+              <Trays d={d} now={now} />
+            </div>
             <div style={{ height: 30, borderRadius: 10, background: 'var(--tile)', overflow: 'hidden', display: 'flex', width: `${Math.max(12, (total / most) * 100)}%` }} role="img" aria-label={`${d.name}: ${d.ordered} ordered${d.left !== null ? `, ${d.left} left` : ''}`}>
               {d.ordered > 0 && <div style={{ width: `${total ? (d.ordered / total) * 100 : 0}%`, background: 'var(--a)', color: '#fff', fontWeight: 700, display: 'grid', placeItems: 'center', fontSize: 14 }}>{d.ordered}</div>}
               {(d.left ?? 0) > 0 && <div style={{ flex: 1, background: COLORS[d.status], fontWeight: 700, display: 'grid', placeItems: 'center', fontSize: 14 }}>{d.left}</div>}
@@ -80,6 +88,57 @@ function CookPlan({ dishes }: { dishes: DishPlan[] }) {
         );
       })}
     </section>
+  );
+}
+
+const FRESH = { ok: 'rgba(34,197,94,.35)', soon: 'rgba(245,158,11,.55)', due: 'rgba(239,68,68,.6)' };
+/** One chip per tray still holding food: when it came, how many are left, and its refresh time. */
+function Trays({ d, now }: { d: DishPlan; now: number }) {
+  const left = d.trays.filter((t) => t.left > 0);
+  if (!left.length) return null;
+  return (
+    <div className="row" style={{ gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+      {left.map((t, i) => {
+        const f = freshness(t, now);
+        const text = t.carried ? `${t.left} from before · reheat` : `${t.left} from ${time(t.at)} · ${f === 'due' ? 'refresh now' : 'refresh by ' + time(t.refreshBy)}`;
+        return <span key={i} className="small" style={{ padding: '2px 8px', borderRadius: 8, background: FRESH[f], fontWeight: f === 'ok' ? 400 : 700 }}>{text}</span>;
+      })}
+    </div>
+  );
+}
+
+/** Dishes that run out before the next batch could get here. */
+function SendMore({ k }: { k: KitchenView }) {
+  const need = k.dishes.filter((d) => d.sendMore);
+  if (!need.length) return null;
+  return (
+    <section className="glass" role="alert" style={{ padding: '10px 16px', background: 'rgba(239,68,68,.28)' }}>
+      <strong style={{ fontSize: 18 }}>Send the next batch: </strong>
+      {need.map((d) => `${d.name} (${d.left === 0 ? 'sold out' : `${d.left} left, runs out in ~${dur(d.runsOutMin!)}`})`).join(' · ')}
+      <div className="muted small">The kitchen needs about {k.leadMin} minutes to cook and deliver. Change it under Deliveries.</div>
+    </section>
+  );
+}
+
+function Deliveries() {
+  const s = useSettings();
+  return (
+    <div className="scroll" style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0 }}>
+      <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <h2 style={{ fontSize: 20 }}>Record a delivery</h2>
+        <DeliveryForm />
+      </section>
+      <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <h2 style={{ fontSize: 20 }}>Tonight's deliveries</h2>
+          <label className="row small" style={{ gap: 6 }}>Kitchen needs
+            <input className="fld" style={{ width: 70, height: 36 }} inputMode="numeric" aria-label="Minutes the kitchen needs to send a batch" defaultValue={s.deliveryLeadMin ?? 60}
+              onBlur={(e) => { const v = Number(e.target.value); if (v > 0 && v <= 600) db.settings.put({ ...s, deliveryLeadMin: Math.round(v) }); }} />
+            minutes to send a batch</label>
+        </div>
+        <DeliveryList />
+      </section>
+    </div>
   );
 }
 

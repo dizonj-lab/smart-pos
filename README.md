@@ -129,6 +129,12 @@ AI_MODEL=claude-opus-5-5
 
 The key stays on Buddy's. Typed questions go to Claude with a summary of the last 28 nights: totals per night, portions per dish, the hourly curve and tonight's menu. Staff names, PINs and ID photos are not sent. Each outlet can ask at most 60 questions an hour.
 
+## Deliveries, kitchen availability and leftovers
+
+- **Deliveries**: when food arrives from the kitchen, the cashier presses **Delivery arrived** on the register (or Kitchen › Deliveries), taps the dish and types the portions, the tray's weight, when it was cooked and who brought it. Deliveries can come at any time and add up per dish. If the weight doesn't match the dish's standard portion (Inventory › Serving size) by more than 10%, it says the portions look small or big.
+- **Kitchen › Cook plan** shows per dish: delivered tonight (all batches), sold, left, and each tray's age. Sales use the oldest food first, so each tray shows "refresh by" 4 hours after cooking, orange in the last 45 minutes and red when due. When a dish will run out before the next batch could arrive (60 minutes by default, set under Deliveries), a red **Send the next batch** banner lists it.
+- **Shift › Leftovers at end of day** (12 PM): per dish, the portions left, the weight and the state (Fresh, Spoiled, Too old, Damaged). Fresh food can be chilled and sold tonight, given as a staff meal, donated or thrown away; anything else is thrown away with a reason and an optional photo. Like the cash count, the cashier doesn't see what should be there (Settings › Blind count). Fewer portions than expected show in the Loss check.
+
 ## Help page and the helper on the tablet
 
 Everyone gets a **Help** page (left side, above Lock): short how-to steps for ringing up, half servings, GCash, meal stubs, split payments, Senior/PWD, voids, no-sale drawer opens, closing the shift, stock counts, the menu, online orders and attendance. Staff can type a question in English or Tagalog ("paano mag void?"), and the right steps come up, even offline.

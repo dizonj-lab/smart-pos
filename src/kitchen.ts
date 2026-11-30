@@ -4,7 +4,8 @@
  *  - velocity: orders since the shift opened, the average per hour, the last 30 minutes, and orders per half hour;
  *  - tickets: tonight's orders the kitchen hasn't marked done yet.
  */
-import { db, onHandAll, today, type Sale } from './db';
+import { db, getSettings, onHandAll, today, type Sale } from './db';
+import { DEFAULT_LEAD_MIN, deliveriesByItem, freshness, traysOf, type Freshness, type Tray } from './batches';
 import { portions } from './money';
 
 export interface DishPlan {
@@ -14,6 +15,10 @@ export interface DishPlan {
   perHour: number; // portions per hour since the shift opened
   runsOutMin: number | null; // minutes until it runs out at that pace
   status: 'ok' | 'low' | 'out' | 'untracked';
+  delivered: number; // portions delivered tonight, all batches added up
+  trays: Tray[]; // what is left of each batch, oldest first
+  fresh: Freshness; // the worst tray: due means a tray is past 4 hours (or carried over) and needs refreshing
+  sendMore: boolean; // runs out before the kitchen could get the next batch here
 }
 export interface Velocity {
   since: number; // when the shift opened (or the first order, if no shift is open)
@@ -24,7 +29,7 @@ export interface Velocity {
   avgTicketMin: number | null; // order to marked done
   buckets: { start: number; orders: number }[]; // per 30 minutes since `since`
 }
-export interface KitchenView { day: string; dishes: DishPlan[]; velocity: Velocity; tickets: Sale[] }
+export interface KitchenView { day: string; leadMin: number; dishes: DishPlan[]; velocity: Velocity; tickets: Sale[] }
 
 const HALF_HOUR = 30 * 60_000;
 
@@ -58,26 +63,34 @@ export async function kitchenView(now = Date.now()): Promise<KitchenView> {
   const ordered = new Map<number, number>();
   for (const s of ok) for (const l of s.lines) ordered.set(l.itemId, (ordered.get(l.itemId) ?? 0) + portions(l));
   const menu = await db.menus.get(day);
-  const ids = [...new Set([...(menu?.itemIds ?? []), ...ordered.keys()])];
+  const ids = [...new Set([...(menu?.itemIds ?? []), ...ordered.keys(), ...(await deliveriesByItem(day)).keys()])];
   const items = new Map((await db.items.bulkGet(ids)).filter(Boolean).map((i) => [i!.id!, i!]));
   const stock = await onHandAll();
   const hours = Math.max((now - since) / 3_600_000, 0.25);
+  const batches = await deliveriesByItem(day);
+  const leadMin = (await getSettings()).deliveryLeadMin ?? DEFAULT_LEAD_MIN;
+  const rankF = { ok: 0, soon: 1, due: 2 };
 
   const dishes: DishPlan[] = ids.filter((id) => items.has(id)).map((id) => {
     const it = items.get(id)!;
     const n = ordered.get(id) ?? 0;
     const left = it.trackStock ? Math.max(0, stock.get(id) ?? 0) : null;
     const perHour = n / hours;
+    const runsOutMin = left !== null && left > 0 && perHour > 0 ? (left / perHour) * 60 : null;
+    const mine = batches.get(id) ?? [];
+    const trays = left !== null && (mine.length || left > 0) ? traysOf(mine, left) : [];
+    const fresh = trays.reduce<Freshness>((w, t) => { const f = freshness(t, now); return rankF[f] > rankF[w] ? f : w; }, 'ok');
     return {
-      itemId: id, name: it.name, category: it.category, ordered: n, left, perHour,
-      runsOutMin: left !== null && left > 0 && perHour > 0 ? (left / perHour) * 60 : null,
+      itemId: id, name: it.name, category: it.category, ordered: n, left, perHour, runsOutMin,
       status: dishStatus(left, perHour),
+      delivered: mine.reduce((a, m) => a + m.qty, 0), trays, fresh,
+      sendMore: left !== null && (left <= 0 ? n > 0 : runsOutMin !== null && runsOutMin <= leadMin),
     };
   });
   const rank = { out: 0, low: 1, ok: 2, untracked: 3 };
   dishes.sort((a, b) => rank[a.status] - rank[b.status] || (a.runsOutMin ?? Infinity) - (b.runsOutMin ?? Infinity) || b.ordered - a.ordered);
 
-  return { day, dishes, velocity: velocityOf(sales, since, now), tickets: ok.filter((s) => !s.servedAt) }; // oldest first, so the kitchen works in order
+  return { day, leadMin, dishes, velocity: velocityOf(sales, since, now), tickets: ok.filter((s) => !s.servedAt) }; // oldest first, so the kitchen works in order
 }
 
 /** The kitchen marks an order as done (or undoes it). Synced, so every tablet sees it. */
