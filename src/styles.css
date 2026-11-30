@@ -61,6 +61,14 @@ select.fld option { color: #111; }
 .card { text-align: left; padding: 14px; border-radius: 18px; background: var(--tile); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; min-height: 108px; }
 .card .swatch { height: 36px; flex: none; border-radius: 10px; }
 .card.out { opacity: .5; }
+/* Selected states are drawn inside the shape, so a scrolling list never clips them and the
+   line follows the rounded corners. (An outer outline gets cut off at the list's edge.) */
+.card[aria-pressed="true"] { border-color: var(--a); box-shadow: inset 0 0 0 1px var(--a); background: var(--chipbg); }
+tr.sel td { background: var(--chipbg); box-shadow: inset 0 2px 0 var(--a), inset 0 -2px 0 var(--a); }
+tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--a), inset 0 2px 0 var(--a), inset 0 -2px 0 var(--a); }
+tr.sel td:last-child { box-shadow: inset -2px 0 0 var(--a), inset 0 2px 0 var(--a), inset 0 -2px 0 var(--a); }
+/* Keyboard focus inside scrolling lists is drawn inside too, for the same reason. */
+.scroll :focus-visible, [style*="overflow: auto"] :focus-visible { outline-offset: -2px; }
 
 table { width: 100%; border-collapse: separate; border-spacing: 0 6px; font-size: 14px; }
 th { text-align: left; font-size: 12px; color: var(--mut); font-weight: 600; padding: 0 10px; }
@@ -126,6 +134,7 @@ td:first-child { border-radius: 12px 0 0 12px; } td:last-child { border-radius: 
 [data-look="aura"] .fld { border-radius: 10px; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.08); }
 [data-look="aura"] .fld:focus { background: rgba(255,255,255,.10); outline: 2px solid var(--a); outline-offset: 0; }
 [data-look="aura"] .card { border-radius: 20px; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.08); }
+[data-look="aura"] .card[aria-pressed="true"] { border-color: var(--a); box-shadow: inset 0 0 0 1px var(--a); background: var(--chipbg); }
 [data-look="aura"] td { background: rgba(255,255,255,.06); }
 [data-look="aura"] .overlay { background: rgba(0,0,0,.42); }
 [data-look="aura"] .toast { border-radius: 9999px; background: rgba(22,23,27,.86); border-color: rgba(255,255,255,.08); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); }

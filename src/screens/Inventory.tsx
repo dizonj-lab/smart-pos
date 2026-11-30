@@ -68,7 +68,7 @@ function Stock({ readOnly }: { readOnly: boolean }) {
               const n = stock.get(i.id!) ?? 0;
               const on = item?.id === i.id;
               return (
-                <tr key={i.id} onClick={() => setSel(i.id!)} style={{ cursor: 'pointer', outline: on ? '2px solid var(--a)' : undefined, borderRadius: 12 }}>
+                <tr key={i.id} onClick={() => setSel(i.id!)} className={on ? 'sel' : undefined} aria-selected={on} style={{ cursor: 'pointer' }}>
                   <td><button style={{ background: 'none', fontWeight: 600, padding: 0 }} onClick={() => setSel(i.id!)}>{i.name}</button><div className="muted small">{i.category}{i.warm ? ' · warm meal' : ''}</div></td>
                   <td className="muted">{i.unit}</td>
                   <td className="num" style={{ fontWeight: 600, fontSize: 16 }}>{n}</td>
