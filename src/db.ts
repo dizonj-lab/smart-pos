@@ -1,6 +1,8 @@
 import Dexie, { type Table } from 'dexie';
 import utakCsv from './data/utak-items.csv?raw';
 import { parseUtakItems } from './importUtak';
+import type { Tab } from './App';
+import type { Perm } from './auth';
 import { businessDayOf, type DiscountKind, type Line, type Totals, type VatMode } from './money';
 
 /** Fields every synced record carries. uid is the same on every tablet; updatedAt decides which edit wins. */
@@ -86,6 +88,18 @@ export interface User extends Synced {
   active: boolean;
 }
 
+/** One time-in to time-out for one person. */
+export interface Attendance extends Synced {
+  id?: number;
+  userUid: string;
+  name: string;
+  in: number; // epoch ms
+  out?: number;
+  day: string; // business day of the time-in
+  device?: string;
+  fixedBy?: string; // supervisor who set or corrected a time
+}
+
 export interface Settings extends Synced {
   key: 'main';
   outlet: string;
@@ -96,6 +110,9 @@ export interface Settings extends Synced {
   dayCloseHour: number;
   iqorEmail?: string; // where the daily report goes
   lockMinutes?: number; // lock the tablet after this many idle minutes
+  /** Pages and actions per role, set by a supervisor. Missing roles use the defaults in auth.ts. */
+  access?: Partial<Record<Role, { tabs: Tab[]; perms: Perm[] }>>;
+  roleNames?: Partial<Record<Role, string>>;
 }
 
 export class PosDb extends Dexie {
@@ -107,6 +124,7 @@ export class PosDb extends Dexie {
   menus!: Table<DayMenu, string>;
   meta!: Table<{ key: string; value: unknown }, string>;
   users!: Table<User, number>;
+  attendance!: Table<Attendance, number>;
   constructor(name = 'smart-pos') {
     super(name);
     this.version(1).stores({
@@ -148,6 +166,8 @@ export class PosDb extends Dexie {
       });
     // v4: users with PINs and roles.
     this.version(4).stores({ users: '++id, &uid, updatedAt, name' });
+    // v5: staff attendance.
+    this.version(5).stores({ attendance: '++id, &uid, updatedAt, userUid, day, in' });
     for (const t of SYNCED) {
       const table = this.table(t);
       table.hook('creating', (_pk, obj: any, tx: any) => {
@@ -155,7 +175,7 @@ export class PosDb extends Dexie {
         // An explicit updatedAt is kept: pulled records carry the other tablet's, and seeded records use 1
         // ("older than any real edit"), so a fresh tablet never overwrites the outlet's catalog with defaults.
         if (obj.updatedAt === undefined) obj.updatedAt = Date.now();
-        if (t === 'shifts' && !obj.device) obj.device = DEVICE;
+        if ((t === 'shifts' || t === 'attendance') && !obj.device) obj.device = DEVICE;
         // Who did it: whoever is signed in on this tablet.
         if (!isRemote(tx) && actor) {
           if ((t === 'sales' || t === 'moves') && obj.by === undefined) obj.by = actor.name;
@@ -171,7 +191,7 @@ export class PosDb extends Dexie {
   }
 }
 
-export const SYNCED = ['settings', 'users', 'items', 'shifts', 'menus', 'sales', 'moves'] as const;
+export const SYNCED = ['settings', 'users', 'items', 'shifts', 'menus', 'sales', 'moves', 'attendance'] as const;
 export type SyncedTable = (typeof SYNCED)[number];
 
 const rid = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36));
