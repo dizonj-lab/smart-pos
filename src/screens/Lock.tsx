@@ -108,7 +108,7 @@ export default function Lock({ onSignIn, onAttendance }: { onSignIn: (u: User) =
           <div className="scroll" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8, maxHeight: 360 }}>
             {users.map((u) => (
               <button key={u.id} className="card" aria-pressed={who?.id === u.id} onClick={() => { setWho(u); setPin(''); }}
-                style={{ minHeight: 72, outline: who?.id === u.id ? '2px solid var(--a)' : undefined }}>
+                style={{ minHeight: 72 }}>
                 <strong>{u.name}</strong><span className="muted small">{ROLE_NAMES[u.role]}</span>
               </button>
             ))}

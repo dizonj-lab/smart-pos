@@ -66,7 +66,7 @@ export default function SettingsScreen() {
             <div className="row" style={{ flexWrap: 'wrap' }}>
               {Object.entries(ACCENTS).map(([name, hex]) => (
                 <button key={name} aria-label={name} aria-pressed={theme.accent === name} title={name} onClick={() => setLook({ accent: name })}
-                  style={{ width: 40, height: 40, borderRadius: 9999, background: hex, boxShadow: theme.accent === name ? '0 0 0 3px var(--bg), 0 0 0 5px #fff' : 'none' }} />
+                  style={{ width: 40, height: 40, borderRadius: 9999, background: hex, boxShadow: theme.accent === name ? 'inset 0 0 0 3px #fff, inset 0 0 0 5px rgba(0,0,0,.35)' : 'none' }} />
               ))}
             </div>
           </>}
