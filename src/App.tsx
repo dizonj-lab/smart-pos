@@ -60,6 +60,7 @@ export default function App() {
     return (
       <ToastContext.Provider value={show}>
         <AttendanceKiosk onExit={() => { location.hash = ''; setKiosk(false); }} />
+        <UpdateBanner idle={false} />
         {toast && <Toast msg={toast} />}
       </ToastContext.Provider>
     );
