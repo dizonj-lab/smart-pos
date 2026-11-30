@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { recordSale, StockError, type PayMethod, type Payment as Part, type Sale } from '../db';
 import { computeTotals, peso, type DiscountKind, type Line } from '../money';
 import { toCentavos, useSettings, useToast } from '../ui';
+import { addBill, BILLS } from '../cash';
 
 const METHODS: { id: PayMethod; label: string; sub: string }[] = [
   { id: 'cash', label: 'Cash', sub: 'Drawer opens' },
@@ -144,9 +145,20 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
 
           {method === 'cash' && <>
             <label className="f">Cash received<input className="fld" inputMode="decimal" style={{ fontSize: 28, height: 64 }} value={tendered} placeholder={(remaining / 100).toFixed(2)} onChange={(e) => setTendered(e.target.value)} /></label>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
-              {quick.map((v, i) => <button key={v} className="btn" onClick={() => setTendered((v / 100).toFixed(2))}>{i === 0 ? 'Exact' : peso(v).replace('.00', '')}</button>)}
-            </div>
+            {s.billButtons !== false ? <>
+              <span className="muted small">Tap each bill the customer hands over. They add up: ₱500 + ₱100 + ₱20 = ₱620.</span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 8 }}>
+                {BILLS.map((v) => <button key={v} className="btn" aria-label={`Add ${peso(v)}`} onClick={() => setTendered((t) => addBill(t, v))}>+{peso(v).replace('.00', '')}</button>)}
+              </div>
+              <div className="row">
+                <button className="btn grow" onClick={() => setTendered((remaining / 100).toFixed(2))}>Exact amount</button>
+                <button className="btn ghost grow" onClick={() => setTendered('')}>Start over</button>
+              </div>
+            </> : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8 }}>
+                {quick.map((v, i) => <button key={v} className="btn" onClick={() => setTendered((v / 100).toFixed(2))}>{i === 0 ? 'Exact' : peso(v).replace('.00', '')}</button>)}
+              </div>
+            )}
             <div className="row" style={{ justifyContent: 'space-between', padding: 14, borderRadius: 14, background: change >= 0 && tendered ? 'rgba(21,128,61,.26)' : 'var(--tile)', fontSize: 20 }}>
               {tendered && !isNaN(change) && change < 0
                 ? <><span>Short by {peso(-change)}</span><span className="muted small">Add the cash, then pay the rest another way</span></>
@@ -157,8 +169,13 @@ export default function Payment({ lines, mode, onClose, onDone }: { lines: Line[
 
           {(method === 'gcash_qr' || method === 'gcash_tap') && <>
             <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
-              {method === 'gcash_qr' && <div style={{ width: 150, height: 150, borderRadius: 14, background: '#fff', color: '#333', display: 'grid', placeItems: 'center', textAlign: 'center', fontSize: 12, padding: 10 }}>[Your GCash for Business QR goes here]</div>}
-              <p className="grow muted" style={{ margin: 0 }}>{method === 'gcash_qr' ? 'Ask the customer to scan and pay ' : 'Ask the customer to tap their card or phone on the GCash device for '}<strong style={{ color: 'var(--ink)' }}>{peso(isNaN(typed) ? remaining : typed)}</strong>. Then type the reference number from the GCash confirmation.</p>
+              {method === 'gcash_qr' && (s.qrImage
+                ? <img src={s.qrImage} alt="Store GCash QR" style={{ width: 180, height: 180, borderRadius: 14, background: '#fff', padding: 8, objectFit: 'contain', imageRendering: 'pixelated' }} />
+                : <div style={{ width: 180, height: 180, borderRadius: 14, background: '#fff', color: '#333', display: 'grid', placeItems: 'center', textAlign: 'center', fontSize: 12, padding: 10 }}>No QR yet. Upload your store's GCash QR in Settings › GCash QR, or point to the QR stand.</div>)}
+              <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {method === 'gcash_qr' && <strong style={{ fontSize: 18 }}>{s.qrHeading || 'Pay with GCash'}</strong>}
+                <p className="muted" style={{ margin: 0 }}>{method === 'gcash_qr' ? (s.qrNote || 'Scan with GCash, then show the cashier your receipt.') + ' Amount to pay: ' : 'Ask the customer to tap their card or phone on the GCash device for '}<strong style={{ color: 'var(--ink)' }}>{peso(isNaN(typed) ? remaining : typed)}</strong>. Then type the reference number from the GCash confirmation.</p>
+              </div>
             </div>
             <label className="f">Amount (leave blank for the full {peso(remaining)})<input className="fld" inputMode="decimal" value={amount} placeholder={(remaining / 100).toFixed(2)} onChange={(e) => setAmount(e.target.value)} /></label>
             <label className="f">GCash reference number<input className="fld" inputMode="numeric" value={ref} onChange={(e) => setRef(e.target.value.replace(/\D/g, ''))} /></label>

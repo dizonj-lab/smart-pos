@@ -130,6 +130,10 @@ export interface Settings extends Synced {
   /** Pages and actions per role, set by a supervisor. Missing roles use the defaults in auth.ts. */
   access?: Partial<Record<Role, { tabs: Tab[]; perms: Perm[] }>>;
   roleNames?: Partial<Record<Role, string>>;
+  billButtons?: boolean; // checkout shows +₱20 … +₱1,000 buttons that add up the cash handed over (default on)
+  qrImage?: string; // the store's GCash for Business QR, as a small data URL (synced to every tablet)
+  qrHeading?: string; // shown above the QR at checkout
+  qrNote?: string; // shown under the QR
 }
 
 export class PosDb extends Dexie {
