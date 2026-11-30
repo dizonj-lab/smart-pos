@@ -129,6 +129,12 @@ AI_MODEL=claude-opus-5-5
 
 The key stays on Buddy's. Typed questions go to Claude with a summary of the last 28 nights: totals per night, portions per dish, the hourly curve and tonight's menu. Staff names, PINs and ID photos are not sent. Each outlet can ask at most 60 questions an hour.
 
+## Help page and the helper on the tablet
+
+Everyone gets a **Help** page (left side, above Lock): short how-to steps for ringing up, half servings, GCash, meal stubs, split payments, Senior/PWD, voids, no-sale drawer opens, closing the shift, stock counts, the menu, online orders and attendance. Staff can type a question in English or Tagalog ("paano mag void?"), and the right steps come up, even offline.
+
+Settings › **Helper on this tablet** downloads a small AI model (Qwen2.5 0.5B through [WebLLM](https://github.com/mlc-ai/web-llm), Apache 2.0, about 300 MB, once per tablet). It runs inside the tablet's browser on its graphics chip, so answers need no server and no internet, and it replies in the staff member's language using only the how-to steps. It needs HTTPS (port 8093) and a browser with WebGPU (recent iPads and newer Android tablets); where that is missing, Help keeps using the plain search.
+
 Known limits in this version:
 - Two tablets that sell the last portion while both are offline can both succeed, so stock can dip below zero until the next count.
 - Receipt numbers can repeat across tablets.

@@ -16,3 +16,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 QR codes for the web ordering link (`src/qr.ts`) use
 [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) by Kazuhiko Arase.
 MIT License. Copyright (c) 2009 Kazuhiko Arase. "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+
+## WebLLM and the Qwen2.5 model
+The helper on the tablet (`src/slm.ts`) uses [WebLLM](https://github.com/mlc-ai/web-llm) by the MLC team,
+Apache License 2.0. The model it downloads, Qwen2.5-0.5B-Instruct (MLC build), is by the Qwen team at Alibaba Cloud,
+Apache License 2.0.
