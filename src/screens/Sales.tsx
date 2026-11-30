@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, today, voidSale, type Sale } from '../db';
 import { peso } from '../money';
-import { useToast, useUser } from '../ui';
+import { useSettings, useToast, useUser } from '../ui';
 import { can, supervisorByPin } from '../auth';
 import { buildReport } from '../report';
 import CashCheckPanel from './CashCheck';
@@ -19,6 +19,10 @@ export default function Sales() {
   const user = useUser();
   const needsApproval = !can(user, 'void');
   const readOnly = user?.role === 'auditor';
+  const blind = useSettings().blindCount ?? true;
+  const anyOpen = useLiveQuery(async () => (await db.shifts.where('day').equals(day || '-').filter((x) => !x.closedAt).count()) > 0, [day]) ?? true;
+  // With blind counting on, someone who can't void (a cashier) doesn't see tonight's takings until the drawer is counted.
+  const hide = blind && !can(user, 'void') && anyOpen;
   useEffect(() => { today().then(setDay); }, []);
   const cash = useLiveQuery(async () => { if (!day) return undefined; await Promise.all([db.sales.count(), db.shifts.count()]); return (await buildReport(day)).cash; }, [day]);
   const sales = useLiveQuery(() => (day ? db.sales.where('day').equals(day).reverse().sortBy('no') : Promise.resolve([] as Sale[])), [day]) ?? [];
@@ -49,21 +53,22 @@ export default function Sales() {
     <>
       <div className="head">
         <div className="grow">
-          <div className="muted small">Business day starting {day} at 7 PM{voids ? ` · ${voids} voided` : ''}</div>
+          <div className="muted small">Business day {day}{voids ? ` · ${voids} voided` : ''}</div>
           <h1 style={{ fontSize: 28 }}>Sales tonight</h1>
         </div>
       </div>
+      {hide ? <div className="glass" style={{ padding: 14 }}><strong>{ok.length} sale(s) tonight.</strong> <span className="muted">Totals show after the drawer is counted at close.</span></div> :
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10 }}>
         <div className="glass" style={{ padding: 14 }}><div className="muted small">Gross sales</div><div style={{ fontSize: 24, fontWeight: 700 }}>{peso(gross)}</div></div>
         <div className="glass" style={{ padding: 14 }}><div className="muted small">Transactions</div><div style={{ fontSize: 24, fontWeight: 700 }}>{ok.length}</div></div>
         {by.map((b) => <div key={b.k} className="glass" style={{ padding: 14 }}><div className="muted small">{NAMES[b.k]}</div><div style={{ fontSize: 20, fontWeight: 600 }}>{peso(b.n)}</div></div>)}
-      </div>
+      </div>}
       {cash && <CashCheckPanel c={cash} />}
       <section className="glass scroll" style={{ padding: 12, flex: 1, minHeight: 160 }}>
         {!sales.length && <p className="muted" style={{ textAlign: 'center' }}>No sales yet tonight.</p>}
         {sales.length > 0 && (
           <table>
-            <thead><tr><th>#</th><th>Time</th><th>Items</th><th>Payment</th><th>Discount</th><th className="num">Total</th><th></th></tr></thead>
+            <thead><tr><th>#</th><th>Time</th><th>Items</th><th>Payment</th><th>Discount</th>{!hide && <th className="num">Total</th>}<th></th></tr></thead>
             <tbody>
               {sales.map((s) => {
                 const v = s.status === 'void';
@@ -75,14 +80,14 @@ export default function Sales() {
                     <td>
                       {s.payments.map((p, i) => (
                         <div key={i}>
-                          {NAMES[p.method]}{s.payments.length > 1 ? ` ${peso(p.amount)}` : ''}
+                          {NAMES[p.method]}{s.payments.length > 1 && !hide ? ` ${peso(p.amount)}` : ''}
                           {p.reference ? <div className="muted small">Ref {p.reference}</div> : null}
                           {p.stub ? <div className="muted small">{p.stub.color} #{p.stub.serial}</div> : null}
                         </div>
                       ))}
                     </td>
                     <td>{s.discount === 'none' ? <span className="muted">—</span> : <span className="chip">{s.discount === 'senior' ? 'Senior' : 'PWD'} · ID photo {s.discountInfo?.photo ? 'saved' : 'missing'}</span>}</td>
-                    <td className="num" style={{ fontWeight: 600, textDecoration: v ? 'line-through' : undefined }}>{peso(s.totals.due)}</td>
+                    {!hide && <td className="num" style={{ fontWeight: 600, textDecoration: v ? 'line-through' : undefined }}>{peso(s.totals.due)}</td>}
                     <td className="num">
                       {v ? <span className="chip bad" title={s.voidReason}>Void · {s.voidReason}{s.voidBy ? ` · ${s.voidBy}` : ''}</span>
                         : readOnly ? null : <button className="btn" style={{ height: 40 }} onClick={() => { setVoiding(s); setReason(''); }}>Void / refund</button>}
