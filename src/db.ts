@@ -37,6 +37,8 @@ export interface StockMove extends Synced {
   day: string; // business day
   note?: string;
   by?: string;
+  batch?: import('./batches').BatchInfo; // a delivery from the kitchen: weight, cooked time, who brought it
+  leftover?: import('./batches').LeftoverInfo; // the end-of-day leftover log: state and what was done with it
 }
 
 export type PayMethod = 'cash' | 'gcash_qr' | 'gcash_tap' | 'stub';
@@ -156,6 +158,7 @@ export interface Settings extends Synced {
   qrImage?: string; // the store's GCash for Business QR, as a small data URL (synced to every tablet)
   qrHeading?: string; // shown above the QR at checkout
   qrNote?: string; // shown under the QR
+  deliveryLeadMin?: number; // minutes the kitchen needs to cook and send the next batch (default 60)
 }
 
 export class PosDb extends Dexie {

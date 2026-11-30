@@ -5,6 +5,7 @@ import { closeShift, countAll, currentShift, db, logNoSale, openShift, summarize
 import { peso } from '../money';
 import { toCentavos, useItems, useSettings, useStock, useToast, useUser } from '../ui';
 import { PinPad } from './Lock';
+import { LeftoverLog } from './Deliveries';
 import { DEFAULT_SHIFTS, describeShift, suggestShift } from '../shifts';
 
 /** Opening float, cash count at close, and the end-of-night stock count. */
@@ -48,6 +49,7 @@ export default function Shift() {
             }}>Open shift</button>
           </section>
           {lastClosed && <LastShift s={lastClosed} />}
+          <LeftoverLog />
         </div>
       </>
     );
@@ -58,7 +60,7 @@ export default function Shift() {
       <Head sub={`${shift.shiftName ? shift.shiftName + ' · ' : ''}Shift open since ${new Date(shift.openedAt).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })} · float ${peso(shift.float)}`}><NoSaleButton count={shift.noSales?.length ?? 0} /></Head>
       <div className="row" style={{ alignItems: 'stretch', gap: 14, flex: 1, minHeight: 0 }}>
         {summary && <CloseDrawer summary={summary} />}
-        <StockCount />
+        <CountPanel />
       </div>
     </>
   );
@@ -243,6 +245,21 @@ function LastShift({ s }: { s: { closedAt?: number; counted?: number; expected?:
 }
 
 /** End-of-night count: type what is actually left for each tracked item. */
+/** The leftover log (end of Day shift) and the plain stock count share one panel. */
+function CountPanel() {
+  const [v, setV] = useState<'leftovers' | 'count'>(() => (new Date().getHours() >= 9 && new Date().getHours() < 15 ? 'leftovers' : 'count'));
+  return (
+    <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
+      <div className="row" role="tablist" aria-label="Count">
+        {([['leftovers', 'Leftovers at end of day'], ['count', 'Stock count']] as const).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={v === k} className={'pill' + (v === k ? ' on' : '')} onClick={() => setV(k)}>{l}</button>
+        ))}
+      </div>
+      {v === 'leftovers' ? <LeftoverLog /> : <StockCount />}
+    </div>
+  );
+}
+
 function StockCount() {
   const toast = useToast();
   const all = useItems().filter((i) => i.trackStock && i.active);
