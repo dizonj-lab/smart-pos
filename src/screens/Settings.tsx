@@ -15,6 +15,8 @@ import { businessHours, crossesMidnight, DEFAULT_SHIFTS, describeShift, validate
 import { orderLink } from '../weborders';
 import { qrSvg } from '../qr';
 import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } from '../sync';
+import { loadSlm, removeSlm, SLM_SIZE } from '../slm';
+import { useSlm } from './Help';
 import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
 
 export default function SettingsScreen() {
@@ -65,6 +67,7 @@ export default function SettingsScreen() {
         <UsersPanel />
         <AccessPanel />
         <SyncPanel />
+        <TabletHelperPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Look</h2>
           <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -326,6 +329,30 @@ function QrPanel() {
       <label className="f">Instruction under the QR<input className="fld" defaultValue={s.qrNote ?? 'Scan with GCash, then show the cashier your receipt.'} onBlur={(e) => save({ qrNote: e.target.value.trim() })} /></label>
       <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.billButtons !== false} onChange={(e) => save({ billButtons: e.target.checked })} />
         <span><strong>Cash bill buttons</strong><div className="muted small">Tap +₱20 … +₱1,000 to add up the bills handed over (₱500 + ₱100 + ₱20 = ₱620). Off: the cashier types the amount, with quick Exact / ₱100 / ₱500 / ₱1,000 buttons.</div></span></label>
+    </section>
+  );
+}
+
+/** The small AI model on this tablet, for the Help page. Downloaded per tablet, kept in the browser. */
+function TabletHelperPanel() {
+  const slm = useSlm();
+  const toast = useToast();
+  const download = () => loadSlm().then(() => toast({ text: 'The helper is on this tablet now' })).catch((e) => toast({ text: 'Download failed: ' + (e as Error).message, bad: true }));
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <h2 style={{ fontSize: 20 }}>Helper on this tablet</h2>
+      <span className="muted small">A small AI model that runs on this tablet and answers staff's "how do I…" questions on the Help page, in English or Tagalog, with no internet once downloaded. Without it, Help still finds the right how-to steps.</span>
+      {slm.k === 'unsupported' && <p className="small" style={{ margin: 0 }}>Not available here: {slm.why}</p>}
+      {slm.k === 'idle' && (slm.cached
+        ? <div className="row"><span className="grow">Downloaded. It starts when Help is opened.</span><button className="btn" onClick={download}>Start now</button></div>
+        : <div className="row"><span className="grow">Not downloaded ({SLM_SIZE}, once, on the store Wi-Fi).</span><button className="btn primary" onClick={download}>Download</button></div>)}
+      {slm.k === 'loading' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <progress max={1} value={slm.progress} style={{ width: '100%' }} aria-label="Helper download" />
+          <span className="muted small">{Math.round(slm.progress * 100)}% · {slm.text.slice(0, 120)}</span>
+        </div>)}
+      {slm.k === 'ready' && <div className="row"><span className="grow">On and ready.</span><button className="btn" onClick={() => removeSlm().then(() => toast({ text: 'Removed from this tablet' }))}>Remove from this tablet</button></div>}
+      {slm.k === 'error' && <div className="row"><span className="grow" style={{ color: 'var(--warn)' }}>Could not start: {slm.error.slice(0, 160)}</span><button className="btn" onClick={download}>Try again</button></div>}
     </section>
   );
 }

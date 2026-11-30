@@ -14,11 +14,12 @@ import Kitchen from './screens/Kitchen';
 import Monitor from './screens/Monitor';
 import Ask from './screens/Ask';
 import Report from './screens/Report';
+import Help from './screens/Help';
 import UpdateBanner from './UpdateBanner';
 import { describeBuild } from './version';
 import { Toast, ToastContext, UserContext, useSettings, type ToastMsg } from './ui';
 
-export type Tab = 'register' | 'kitchen' | 'menu' | 'inventory' | 'sales' | 'monitor' | 'ask' | 'report' | 'shift' | 'attendance' | 'settings';
+export type Tab = 'register' | 'kitchen' | 'menu' | 'inventory' | 'sales' | 'monitor' | 'ask' | 'report' | 'shift' | 'attendance' | 'settings' | 'help';
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'register', label: 'Register', icon: 'M3 4h2l2.5 11h11L21 7H6' },
   { id: 'kitchen', label: 'Kitchen', icon: 'M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 9.18 0A4 4 0 0 1 18 13.87V21H6zM6 17h12' },
@@ -30,6 +31,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'report', label: 'Report', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5' },
   { id: 'shift', label: 'Shift', icon: 'M2 6h20v12H2zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z' },
   { id: 'attendance', label: 'Attendance', icon: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z' },
+  { id: 'help', label: 'Help', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01' },
   { id: 'settings', label: 'Settings', icon: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' },
 ];
 
@@ -59,7 +61,8 @@ export default function App() {
     return () => { clearTimeout(t); window.removeEventListener('pointerdown', poke); window.removeEventListener('keydown', poke); };
   }, [userId, lockMinutes]);
 
-  const tabs = user ? TABS.filter((t) => tabsFor(user.role).includes(t.id)) : [];
+  // Help is there for everyone, whatever pages their role has.
+  const tabs = user ? TABS.filter((t) => t.id === 'help' || tabsFor(user.role).includes(t.id)) : [];
   // If a supervisor takes a page away from this role while it is open, move to one they still have.
   useEffect(() => { if (user && tabs.length && !tabs.some((t) => t.id === tab)) setTab(tabs[0].id); }, [user, tabs.map((t) => t.id).join(), tab]);
   if (kiosk) {
@@ -114,6 +117,7 @@ export default function App() {
           {tab === 'report' && <Report />}
           {tab === 'attendance' && <AttendanceTab />}
           {tab === 'settings' && <SettingsScreen />}
+          {tab === 'help' && <Help />}
         </div>
       </div>
       <UpdateBanner idle={false} />
