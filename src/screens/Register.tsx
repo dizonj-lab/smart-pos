@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Tab } from '../App';
 import { currentShift, getMenu, today } from '../db';
-import { computeTotals, peso, type Line } from '../money';
+import { computeTotals, peso, portions, type Line } from '../money';
+import type { Item } from '../db';
+import { servingText } from '../photo';
 import { swatch, useItems, useSettings, useStock, useToast, useUser } from '../ui';
 import Payment from './Payment';
 
@@ -12,7 +14,8 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
   const menu = useLiveQuery(() => (day ? getMenu(day) : undefined), [day]);
   const shift = useLiveQuery(() => currentShift().then((s) => s ?? null), []);
   // Only tonight's menu is sold. With no menu set yet, every active item shows.
-  const items = useItems().filter((i) => i.active && (!menu || menu.itemIds.includes(i.id!)));
+  const allItems = useItems();
+  const items = allItems.filter((i) => i.active && (!menu || menu.itemIds.includes(i.id!)));
   const stock = useStock();
   const settings = useSettings();
   const user = useUser();
@@ -25,18 +28,33 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
 
   const cats = useMemo(() => ['All', ...new Set(items.map((i) => i.category))], [items]);
   const shown = items.filter((i) => (cat === 'All' || i.category === cat) && i.name.toLowerCase().includes(q.toLowerCase()));
-  const inCart = (id: number) => cart.find((l) => l.itemId === id)?.qty ?? 0;
+  // A dish can be in the order twice: as a full serving and as a half. Stock is counted in portions.
+  const keyOf = (l: Pick<Line, 'itemId' | 'half'>) => `${l.itemId}:${l.half ? 'h' : 'f'}`;
+  const inCart = (id: number) => cart.filter((l) => l.itemId === id).reduce((a, l) => a + portions(l), 0);
   const left = (id: number, track: boolean) => (track ? (stock.get(id) ?? 0) - inCart(id) : Infinity);
+  const lineFor = (it: Item, half: boolean, qty: number): Line => ({ itemId: it.id!, name: half ? `${it.name} · Half` : it.name, price: half ? it.halfPrice! : it.price, qty, ...(half ? { half: true } : {}) });
 
-  const add = (id: number) => {
-    const it = items.find((i) => i.id === id)!;
-    if (left(id, it.trackStock) <= 0) {
+  const add = (id: number, half = false) => {
+    const it = items.find((i) => i.id === id) ?? allItems.find((i) => i.id === id)!;
+    if (left(id, it.trackStock) < (half ? 0.5 : 1)) {
       toast({ text: `${it.name} is out of stock. Add stock in Inventory first.`, bad: true });
       return;
     }
-    setCart((c) => (c.some((l) => l.itemId === id) ? c.map((l) => (l.itemId === id ? { ...l, qty: l.qty + 1 } : l)) : [...c, { itemId: id, name: it.name, price: it.price, qty: 1 }]));
+    const k = keyOf({ itemId: id, half });
+    setCart((c) => (c.some((l) => keyOf(l) === k) ? c.map((l) => (keyOf(l) === k ? { ...l, qty: l.qty + 1 } : l)) : [...c, lineFor(it, half, 1)]));
   };
-  const dec = (id: number) => setCart((c) => c.flatMap((l) => (l.itemId !== id ? [l] : l.qty > 1 ? [{ ...l, qty: l.qty - 1 }] : [])));
+  const dec = (k: string) => setCart((c) => c.flatMap((l) => (keyOf(l) !== k ? [l] : l.qty > 1 ? [{ ...l, qty: l.qty - 1 }] : [])));
+  /** Full/Half switch on an order line: moves the whole line over, joining a line already there. */
+  const switchHalf = (line: Line, half: boolean) => {
+    const it = allItems.find((i) => i.id === line.itemId)!;
+    if (half && !it.halfPrice) return;
+    if (!half && it.trackStock && left(it.id!, true) < line.qty * 0.5) return toast({ text: `Not enough ${it.name} left for full servings.`, bad: true });
+    setCart((c) => {
+      const rest = c.filter((l) => keyOf(l) !== keyOf(line));
+      const k = keyOf({ itemId: line.itemId, half });
+      return rest.some((l) => keyOf(l) === k) ? rest.map((l) => (keyOf(l) === k ? { ...l, qty: l.qty + line.qty } : l)) : [...rest, lineFor(it, half, line.qty)];
+    });
+  };
 
   const totals = computeTotals(cart, settings.vatMode, settings.customPct, 'none');
   const vatLabel = settings.vatMode === 'vat12' ? 'VAT 12% (included)' : settings.vatMode === 'zero' ? 'Zero-rated (Ecozone)' : `VAT ${settings.customPct}% (included)`;
@@ -69,19 +87,36 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
         <div className="grid scroll" style={{ flex: 1 }}>
           {shown.map((i) => {
             const l = left(i.id!, i.trackStock);
-            const out = l <= 0;
+            const out = l < (i.halfPrice ? 0.5 : 1);
+            const serving = servingText(i);
+            const stockChip = !i.trackStock ? <span className="muted small">Always available</span>
+              : out ? <span className="chip bad">Out of stock</span>
+              : l <= 3 ? <span className="chip warn">{l} left</span>
+              : <span className="muted small">{l} left</span>;
             return (
-              <button key={i.id} className={'card' + (out ? ' out' : '')} onClick={() => add(i.id!)} aria-label={`${i.name}, ${peso(i.price)}${out ? ', out of stock' : ''}`}>
-                <span className="swatch" style={{ background: swatch(i.category) }} />
-                <span style={{ fontWeight: 600 }}>{i.name}</span>
-                <span className="row" style={{ justifyContent: 'space-between' }}>
-                  <span style={{ color: 'var(--a2)', fontWeight: 600 }}>{peso(i.price)}</span>
-                  {!i.trackStock ? <span className="muted small">Always available</span>
-                    : out ? <span className="chip bad">Out of stock</span>
-                    : l <= 3 ? <span className="chip warn">{l} left</span>
-                    : <span className="muted small">{l} left</span>}
-                </span>
-              </button>
+              <div key={i.id} className={'card' + (out ? ' out' : '')} style={{ padding: 10, gap: 6 }}>
+                <button onClick={() => add(i.id!)} disabled={l < 1} aria-label={`${i.name}, ${peso(i.price)}${serving ? `, ${serving}` : ''}${out ? ', out of stock' : ''}`}
+                  style={{ background: 'none', border: 0, padding: 0, color: 'inherit', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {i.photo || i.servingPhoto ? (
+                    <span style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                      <Square src={i.photo} label={`Photo of ${i.name}`} bg={swatch(i.category)} />
+                      <Square src={i.servingPhoto} label={`One serving of ${i.name}`} bg="var(--tile)" />
+                    </span>
+                  ) : <span className="swatch" style={{ background: swatch(i.category) }} />}
+                  <span style={{ fontWeight: 600 }}>{i.name}</span>
+                  {serving && <span className="muted small">{serving} per serving</span>}
+                  <span className="row" style={{ justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--a2)', fontWeight: 600 }}>{peso(i.price)}</span>
+                    {stockChip}
+                  </span>
+                </button>
+                {i.halfPrice ? (
+                  <button className="btn" style={{ minHeight: 40, fontSize: 14, lineHeight: 1.15, padding: '4px 8px', display: 'flex', flexDirection: 'column', alignItems: 'center' }} disabled={l < 0.5} onClick={() => add(i.id!, true)} aria-label={`Half ${i.name}, ${peso(i.halfPrice)}`}>
+                    <span>+ Half {peso(i.halfPrice)}</span>
+                    {servingText(i, true) && <span className="small" style={{ opacity: 0.75 }}>{servingText(i, true)}</span>}
+                  </button>
+                ) : null}
+              </div>
             );
           })}
         </div>
@@ -100,17 +135,33 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
         </div>
         <div className="scroll" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
           {!cart.length && <p className="muted" style={{ textAlign: 'center', marginTop: 40 }}>Tap a dish to add it.</p>}
-          {cart.map((l) => (
-            <div key={l.itemId} className="row" style={{ background: 'var(--tile)', borderRadius: 14, padding: '8px 10px' }}>
-              <div className="grow">
-                <div style={{ fontWeight: 600 }}>{l.name}</div>
-                <div className="muted small">{l.qty} × {peso(l.price)} = {peso(l.qty * l.price)}</div>
+          {cart.map((l) => {
+            const it = allItems.find((i) => i.id === l.itemId);
+            const k = keyOf(l);
+            return (
+              <div key={k} style={{ background: 'var(--tile)', borderRadius: 14, padding: '8px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div className="row">
+                  <div className="grow">
+                    <div style={{ fontWeight: 600 }}>{l.name}</div>
+                    <div className="muted small">{l.qty} × {peso(l.price)} = {peso(l.qty * l.price)}</div>
+                  </div>
+                  <button className="btn" style={{ width: 44, padding: 0 }} onClick={() => dec(k)} aria-label={`One less ${l.name}`}>−</button>
+                  <span style={{ width: 24, textAlign: 'center', fontWeight: 600 }}>{l.qty}</span>
+                  <button className="btn" style={{ width: 44, padding: 0 }} onClick={() => add(l.itemId, !!l.half)} aria-label={`One more ${l.name}`}>+</button>
+                </div>
+                {it?.halfPrice ? (
+                  <div className="row" role="group" aria-label={`Serving size for ${it.name}`} style={{ background: 'rgba(0,0,0,.15)', borderRadius: 10, padding: 3 }}>
+                    {([false, true] as const).map((h) => (
+                      <button key={String(h)} className="grow" aria-pressed={!!l.half === h} onClick={() => switchHalf(l, h)}
+                        style={{ height: 32, borderRadius: 8, fontWeight: 600, fontSize: 13, background: !!l.half === h ? 'var(--tile2)' : 'transparent' }}>
+                        {h ? `Half ${peso(it.halfPrice!)}` : `Full ${peso(it.price)}`}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
               </div>
-              <button className="btn" style={{ width: 44, padding: 0 }} onClick={() => dec(l.itemId)} aria-label={`One less ${l.name}`}>−</button>
-              <span style={{ width: 24, textAlign: 'center', fontWeight: 600 }}>{l.qty}</span>
-              <button className="btn" style={{ width: 44, padding: 0 }} onClick={() => add(l.itemId)} aria-label={`One more ${l.name}`}>+</button>
-            </div>
-          ))}
+            );
+          })}
         </div>
         <div className="row muted small" style={{ justifyContent: 'space-between' }}><span>{vatLabel}</span><span>{peso(totals.vat)}</span></div>
         <div className="row" style={{ justifyContent: 'space-between', fontSize: 22, fontWeight: 700 }}><span>Total</span><span>{peso(totals.due)}</span></div>
@@ -120,4 +171,11 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
       {paying && <Payment lines={cart} mode={mode} onClose={() => setPaying(false)} onDone={() => { setPaying(false); setCart([]); }} />}
     </div>
   );
+}
+
+/** A square photo space; empty spaces show a dashed square so staff know a photo can go there. */
+function Square({ src, label, bg }: { src?: string; label: string; bg: string }) {
+  return src
+    ? <img src={src} alt={label} style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 10, display: 'block' }} />
+    : <span aria-hidden="true" style={{ width: '100%', aspectRatio: '1', borderRadius: 10, background: bg, border: '1px dashed var(--line)', display: 'block' }} />;
 }

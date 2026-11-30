@@ -3,7 +3,7 @@ import utakCsv from './data/utak-items.csv?raw';
 import { parseUtakItems } from './importUtak';
 import type { Tab } from './App';
 import type { Perm } from './auth';
-import { businessDayOf, type DiscountKind, type Line, type Totals, type VatMode } from './money';
+import { businessDayOf, portions, type DiscountKind, type Line, type Totals, type VatMode } from './money';
 
 /** Fields every synced record carries. uid is the same on every tablet; updatedAt decides which edit wins. */
 export interface Synced { uid?: string; updatedAt?: number }
@@ -18,6 +18,12 @@ export interface Item extends Synced {
   warm: boolean; // warm meal: refresh rules apply
   trackStock: boolean;
   active: boolean;
+  servingSize?: number; // grams or millilitres in one serving
+  servingUnit?: 'g' | 'ml';
+  pieces?: number; // pieces per serving, e.g. 6 lumpia
+  halfPrice?: number; // centavos; set means a half serving can be sold
+  photo?: string; // square JPEG data URL of the dish
+  servingPhoto?: string; // square JPEG data URL of one plated serving
 }
 
 export type MoveType = 'count' | 'in' | 'sale' | 'waste' | 'void';
@@ -305,7 +311,7 @@ export async function recordSale(sale: Omit<Sale, 'id' | 'no' | 'at' | 'day' | '
   return db.transaction('rw', [db.items, db.moves, db.sales, db.shifts], async () => {
     const shortages: { name: string; have: number; want: number }[] = [];
     const want = new Map<number, number>();
-    for (const l of sale.lines) want.set(l.itemId, (want.get(l.itemId) ?? 0) + l.qty);
+    for (const l of sale.lines) want.set(l.itemId, (want.get(l.itemId) ?? 0) + portions(l));
     for (const [itemId, qty] of want) {
       const item = await db.items.get(itemId);
       if (!item) throw new Error('Unknown item ' + itemId);
@@ -391,7 +397,7 @@ export async function voidSale(id: number, reason: string, approvedBy?: string) 
     await db.sales.update(id, { status: 'void', voidReason: reason.trim(), voidAt: Date.now(), voidBy: approvedBy ?? actor?.name });
     for (const l of s.lines) {
       const item = await db.items.get(l.itemId);
-      if (item?.trackStock) await db.moves.add({ itemId: l.itemId, type: 'void', qty: l.qty, at: Date.now(), day, note: `Void #${s.no}: ${reason.trim()}` });
+      if (item?.trackStock) await db.moves.add({ itemId: l.itemId, type: 'void', qty: portions(l), at: Date.now(), day, note: `Void #${s.no}: ${reason.trim()}` });
     }
   });
 }

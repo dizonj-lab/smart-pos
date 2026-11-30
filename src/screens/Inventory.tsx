@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { servingText, squarePhoto } from '../photo';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, recordWaste, setCount, stockIn, type Item, type StockMove } from '../db';
 import { peso } from '../money';
@@ -119,16 +120,19 @@ function Items() {
   const [edit, setEdit] = useState<Item>(BLANK);
   const [price, setPrice] = useState('');
   const [cost, setCost] = useState('');
+  const [half, setHalf] = useState('');
   const cats = [...new Set(items.map((i) => i.category))];
 
-  const pick = (i: Item) => { setEdit(i); setPrice((i.price / 100).toFixed(2)); setCost((i.cost / 100).toFixed(2)); };
-  const fresh = () => { setEdit(BLANK); setPrice(''); setCost(''); };
+  const pick = (i: Item) => { setEdit(i); setPrice((i.price / 100).toFixed(2)); setCost((i.cost / 100).toFixed(2)); setHalf(i.halfPrice ? (i.halfPrice / 100).toFixed(2) : ''); };
+  const fresh = () => { setEdit(BLANK); setPrice(''); setCost(''); setHalf(''); };
   const save = async () => {
     const p = toCentavos(price), c = toCentavos(cost || '0');
     if (!edit.name.trim()) return toast({ text: 'Give the item a name', bad: true });
     if (isNaN(p) || p <= 0) return toast({ text: 'Enter a price like 85 or 85.50', bad: true });
     if (isNaN(c)) return toast({ text: 'Enter a cost like 39 or 39.50', bad: true });
-    const rec = { ...edit, name: edit.name.trim(), category: edit.category.trim() || 'Other', price: p, cost: c };
+    const h = half.trim() ? toCentavos(half) : undefined;
+    if (h !== undefined && (isNaN(h) || h <= 0 || h >= p)) return toast({ text: 'The half price must be more than zero and less than the full price', bad: true });
+    const rec: Item = { ...edit, name: edit.name.trim(), category: edit.category.trim() || 'Other', price: p, cost: c, halfPrice: h };
     const id = await db.items.put(rec);
     toast({ text: `${rec.name} saved${edit.id ? '' : '. Set its starting count in Stock on hand.'}` });
     pick({ ...rec, id });
@@ -150,8 +154,8 @@ function Items() {
               const m = i.price ? Math.round((1 - i.cost / i.price) * 100) : 0;
               return (
                 <tr key={i.id} onClick={() => pick(i)} style={{ cursor: 'pointer', opacity: i.active ? 1 : .5 }}>
-                  <td><button style={{ background: 'none', fontWeight: 600, padding: 0 }} onClick={() => pick(i)}>{i.name}</button><div className="muted small">{i.category} · {i.unit}{i.active ? '' : ' · hidden'}</div></td>
-                  <td className="num">{peso(i.price)}</td>
+                  <td><button style={{ background: 'none', fontWeight: 600, padding: 0 }} onClick={() => pick(i)}>{i.name}</button><div className="muted small">{i.category} · {i.unit}{servingText(i) ? ` · ${servingText(i)}` : ''}{i.active ? '' : ' · hidden'}</div></td>
+                  <td className="num">{peso(i.price)}{i.halfPrice ? <div className="muted small">half {peso(i.halfPrice)}</div> : null}</td>
                   <td className="num muted">{i.cost ? peso(i.cost) : <span className="chip warn">No cost</span>}</td>
                   <td className="num" style={{ color: m < 30 ? 'var(--bad)' : undefined, fontWeight: 600 }}>{m}%</td>
                   <td className="muted">{i.trackStock ? 'Tracked' : 'Not tracked'}</td>
@@ -174,11 +178,39 @@ function Items() {
           <label className="f grow">Cost (₱)<input className="fld" inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></label>
         </div>
         <label className="f">Unit<input className="fld" value={edit.unit} onChange={(e) => setEdit({ ...edit, unit: e.target.value })} /></label>
+        <div className="row" style={{ alignItems: 'flex-end' }}>
+          <label className="f grow">Serving size<input className="fld" inputMode="numeric" placeholder="e.g. 350" value={edit.servingSize ?? ''} onChange={(e) => setEdit({ ...edit, servingSize: Number(e.target.value.replace(/\D/g, '')) || undefined })} /></label>
+          <select className="fld" style={{ width: 70 }} aria-label="Serving unit" value={edit.servingUnit ?? 'g'} onChange={(e) => setEdit({ ...edit, servingUnit: e.target.value as 'g' | 'ml' })}><option value="g">g</option><option value="ml">ml</option></select>
+          <label className="f" style={{ width: 80 }}>Pieces<input className="fld" inputMode="numeric" placeholder="—" value={edit.pieces ?? ''} onChange={(e) => setEdit({ ...edit, pieces: Number(e.target.value.replace(/\D/g, '')) || undefined })} /></label>
+        </div>
+        <label className="f">Half serving price (₱, leave empty if no half)<input className="fld" inputMode="decimal" placeholder="e.g. 100" value={half} onChange={(e) => setHalf(e.target.value)} /></label>
+        <div className="row" style={{ gap: 10 }}>
+          <PhotoPick label="Dish photo" value={edit.photo} onChange={(v) => setEdit({ ...edit, photo: v })} />
+          <PhotoPick label="Serving photo" value={edit.servingPhoto} onChange={(v) => setEdit({ ...edit, servingPhoto: v })} />
+        </div>
         {toggle('warm', 'Warm meal (refresh rules)')}
         {toggle('trackStock', 'Track stock')}
         {toggle('active', 'Show on register')}
         <button className="btn primary big" style={{ marginTop: 'auto' }} onClick={save}>Save item</button>
       </aside>
+    </div>
+  );
+}
+
+/** Take or choose a photo; it is cropped square and kept small so it syncs quickly. */
+function PhotoPick({ label, value, onChange }: { label: string; value?: string; onChange: (v: string | undefined) => void }) {
+  const toast = useToast();
+  return (
+    <div className="grow" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <span className="small muted">{label}</span>
+      <label style={{ cursor: 'pointer', display: 'block' }}>
+        {value
+          ? <img src={value} alt={label} style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 12, display: 'block' }} />
+          : <span style={{ width: '100%', aspectRatio: '1', borderRadius: 12, border: '2px dashed var(--line)', display: 'grid', placeItems: 'center', textAlign: 'center', fontSize: 13 }} className="muted">Tap to take<br />or pick a photo</span>}
+        <input type="file" accept="image/*" capture="environment" aria-label={label} style={{ display: 'none' }}
+          onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { onChange(await squarePhoto(f)); } catch (err) { toast({ text: (err as Error).message, bad: true }); } }} />
+      </label>
+      {value && <button className="btn ghost" style={{ height: 32, fontSize: 13 }} onClick={() => onChange(undefined)}>Remove</button>}
     </div>
   );
 }

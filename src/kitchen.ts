@@ -5,6 +5,7 @@
  *  - tickets: tonight's orders the kitchen hasn't marked done yet.
  */
 import { db, onHandAll, today, type Sale } from './db';
+import { portions } from './money';
 
 export interface DishPlan {
   itemId: number; name: string; category: string;
@@ -55,7 +56,7 @@ export async function kitchenView(now = Date.now()): Promise<KitchenView> {
   const since = Math.min(...shifts.map((s) => s.openedAt), ok[0]?.at ?? now);
 
   const ordered = new Map<number, number>();
-  for (const s of ok) for (const l of s.lines) ordered.set(l.itemId, (ordered.get(l.itemId) ?? 0) + l.qty);
+  for (const s of ok) for (const l of s.lines) ordered.set(l.itemId, (ordered.get(l.itemId) ?? 0) + portions(l));
   const menu = await db.menus.get(day);
   const ids = [...new Set([...(menu?.itemIds ?? []), ...ordered.keys()])];
   const items = new Map((await db.items.bulkGet(ids)).filter(Boolean).map((i) => [i!.id!, i!]));
