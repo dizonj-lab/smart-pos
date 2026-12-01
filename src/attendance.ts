@@ -68,7 +68,7 @@ export function toCsv(rows: Attendance[]) {
 // ---------- Roster, schedule checks, pay periods and time fixes ----------
 import { DEFAULT_RULES, DEVICE, getSettings, type AttendanceRules, type RosterDay, type Settings, type TimeFix } from './db';
 import { businessHours, DEFAULT_SHIFTS } from './shifts';
-import { blockSpan, computeDay, daysIn, distanceM, type DayResult } from './timecalc';
+import { blockSpan, computeDay, daysIn, distanceM, liveState, performanceOf, type DayResult, type LiveState, type Performance, type Span } from './timecalc';
 
 export const rulesOf = (s: Settings): AttendanceRules => ({ ...DEFAULT_RULES, ...(s.attRules ?? {}) });
 const hoursOf = (s: Settings) => businessHours(s.shifts ?? DEFAULT_SHIFTS, s.dayStartsWith);
@@ -96,13 +96,13 @@ export async function copyFourWeeksBack(days: string[]) {
 }
 
 /** One person's day worked out against the roster. */
-export async function dayResult(userUid: string, day: string, now = Date.now()): Promise<{ plan?: RosterDay; result: DayResult; recs: Attendance[] }> {
+export async function dayResult(userUid: string, day: string, now = Date.now()): Promise<{ plan?: RosterDay; result: DayResult; recs: Attendance[]; spans: Span[] }> {
   const s = await getSettings();
   const { startHour, closeHour } = hoursOf(s);
   const plan = await db.roster.where('uid').equals(`roster:${day}:${userUid}`).first();
   const recs = await db.attendance.where('day').equals(day).filter((r) => r.userUid === userUid).toArray();
   const spans = plan?.kind === 'work' ? plan.blocks.map((b) => blockSpan(day, b, startHour, closeHour)) : [];
-  return { plan, recs, result: computeDay(spans, recs, rulesOf(s), now) };
+  return { plan, recs, spans, result: computeDay(spans, recs, rulesOf(s), now) };
 }
 
 export async function periodRows(userUid: string, p: { from: string; to: string }, now = Date.now()) {
@@ -169,3 +169,50 @@ export async function decideFix(id: number, approve: boolean) {
   await db.fixes.update(id, { status: approve ? 'approved' : 'declined', decidedBy: getActor()?.name, decidedAt: Date.now() });
 }
 export type { TimeFix };
+
+/** The supervisor's live view of today's business day: one line per active staff member. */
+export async function todayBoard(now = Date.now()): Promise<{ day: string; rows: { user: User; plan?: RosterDay; state: LiveState; recs: Attendance[] }[]; forgot: Attendance[] }> {
+  const day = await today();
+  const r = rulesOf(await getSettings());
+  const users = await db.users.filter((u) => u.active).sortBy('name');
+  const rows = [];
+  for (const user of users) {
+    const d = await dayResult(user.uid!, day, now);
+    rows.push({ user, plan: d.plan, recs: d.recs, state: liveState(d.plan?.kind, d.spans, d.recs, r, now) });
+  }
+  const forgot = (await db.attendance.filter((x) => !x.out && isForgotten(x, now)).toArray()).sort((a, b) => b.in - a.in);
+  return { day, rows, forgot };
+}
+
+/** Each active person's attendance record over a range of days, for the performance page. */
+export async function teamPerformance(days: string[], now = Date.now()): Promise<{ user: User; perf: Performance; fixes: number }[]> {
+  const r = rulesOf(await getSettings());
+  const users = await db.users.filter((u) => u.active).sortBy('name');
+  const out = [];
+  for (const user of users) {
+    const rows = [];
+    for (const day of days) rows.push(await dayResult(user.uid!, day, now));
+    const fixes = await db.fixes.where('userUid').equals(user.uid!).filter((f) => days.includes(f.day)).count();
+    out.push({ user, perf: performanceOf(rows, r), fixes });
+  }
+  return out;
+}
+
+/** One row per person per day in a pay period, for a spreadsheet (the payroll input later). */
+export async function periodCsv(p: { from: string; to: string }, now = Date.now()) {
+  const users = await db.users.filter((u) => u.active).sortBy('name');
+  const hhmm = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', hour12: false }) : '');
+  const q = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
+  const lines = [['Name', 'Day', 'Roster', 'Scheduled', 'Time in', 'Time out', 'Late min', 'Late charged', 'Undertime', 'Paid min', 'Regular min', 'OT min', 'Night min', 'Status'].join(',')];
+  for (const u of users) {
+    for (const row of await periodRows(u.uid!, p, now)) {
+      const { plan, recs, result: d } = row;
+      if (!plan && !recs.length) continue;
+      const sched = d.blocks.map((b) => `${hhmm(b.start)}-${hhmm(b.end)}`).join(' + ');
+      const status = d.offRoster ? 'not rostered' : plan?.kind === 'rest' ? 'rest' : plan?.kind === 'leave' ? 'leave' : d.absent ? 'absent' : d.blocks.some((b) => b.open) ? 'open' : d.blocks.some((b) => b.firstIn !== undefined) ? 'worked' : 'upcoming';
+      lines.push([u.name, row.day, plan?.kind ?? '', sched, recs.map((x) => hhmm(x.in)).join(' + '), recs.map((x) => hhmm(x.out)).join(' + '),
+        d.blocks.reduce((a, b) => a + b.lateMin, 0), d.chargedLateMin, d.undertimeMin, d.paidMin, d.regularMin, d.otMin, d.nightMin, status].map(q).join(','));
+    }
+  }
+  return lines.join('\n') + '\n';
+}

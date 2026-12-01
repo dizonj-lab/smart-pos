@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_RULES } from './db';
-import { blockSpan, chargeLate, computeDay, daysIn, distanceM, nightMinutes, periodOf, previousPeriod } from './timecalc';
+import { blockSpan, chargeLate, computeDay, daysIn, distanceM, nightMinutes, periodOf, previousPeriod, liveState, performanceOf } from './timecalc';
 
 const R = DEFAULT_RULES;
 const T = (s: string) => new Date(s).getTime();
@@ -60,5 +60,44 @@ describe('attendance rules', () => {
 
   it('distance for the location lock', () => {
     expect(Math.round(distanceM({ lat: 14.5995, lon: 120.9842 }, { lat: 14.6005, lon: 120.9842 }))).toBe(111);
+  });
+});
+
+describe('business-day dates', () => {
+  it('keeps afternoon blocks between closing and opening on the same date', () => {
+    const d = new Date(blockSpan('2026-12-01', { start: '14:00', end: '22:00' }, 19, 12).start);
+    expect([d.getDate(), d.getHours()]).toEqual([1, 14]);
+    const m = new Date(blockSpan('2026-12-01', { start: '11:00', end: '17:30' }, 19, 12).start);
+    expect([m.getDate(), m.getHours()]).toEqual([2, 11]);
+  });
+});
+
+describe('live state and performance', () => {
+  const R = { graceMin: 10, lateStepMin: 15, breakMinPer4h: 30 };
+  const t = (h: number, m = 0) => new Date(2026, 10, 20, h, m).getTime();
+  const block = { start: t(11), end: t(17, 30) };
+  it('walks through a block', () => {
+    expect(liveState('work', [block], [], R, t(10)).kind).toBe('upcoming');
+    expect(liveState('work', [block], [], R, t(11, 5))).toMatchObject({ kind: 'due', minLate: 5 });
+    expect(liveState('work', [block], [], R, t(11, 20))).toMatchObject({ kind: 'missing', minLate: 20 });
+    expect(liveState('work', [block], [{ in: t(11, 12) }], R, t(12))).toMatchObject({ kind: 'in', lateMin: 12 });
+    expect(liveState('work', [block], [{ in: t(11), out: t(17) }], R, t(18))).toMatchObject({ kind: 'done', undertimeMin: 30 });
+    expect(liveState('work', [block], [], R, t(18)).kind).toBe('absent');
+    expect(liveState('rest', [], [], R, t(12))).toEqual({ kind: 'off', why: 'rest' });
+    expect(liveState(undefined, [], [{ in: t(12) }], R, t(13)).kind).toBe('unrostered-in');
+  });
+  it('knows the gap in a split shift', () => {
+    const early = { start: t(3), end: t(7, 30) };
+    expect(liveState('work', [early, block], [{ in: t(3), out: t(7, 30) }], R, t(9))).toMatchObject({ kind: 'between', next: t(11) });
+  });
+  it('scores attendance and punctuality, ignoring days still to come', () => {
+    const day = (punches: { in: number; out?: number }[], now: number) => ({ result: computeDay([block], punches, R, now) });
+    const p = performanceOf([
+      day([{ in: t(11), out: t(17, 30) }], t(20)),
+      day([{ in: t(11, 25), out: t(17, 30) }], t(20)),
+      day([], t(20)),
+      day([], t(9)), // tomorrow, say: not counted
+    ], R);
+    expect(p).toMatchObject({ rostered: 3, present: 2, absent: 1, blocks: 2, onTime: 1, late: 1, lateMin: 25, chargedLateMin: 30, attendancePct: 67, punctualPct: 50 });
   });
 });

@@ -22,11 +22,15 @@ export interface DayResult { blocks: BlockResult[]; paidMin: number; regularMin:
 const MIN = 60_000;
 const overlap = (a: Span, b: Span) => Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start));
 
-/** Epoch ms for 'HH:MM' on a business day. Times before the day's start hour fall on the next calendar date. */
+/**
+ * Epoch ms for 'HH:MM' on a business day. When the business day runs past midnight (7 PM to 12 PM),
+ * times after midnight and before closing fall on the next calendar date. Times in the gap between
+ * closing and opening (12 PM to 7 PM) stay on the same date.
+ */
 export function at(day: string, hhmm: string, startHour: number, closeHour: number): number {
   const [y, m, d] = day.split('-').map(Number);
   const [h, mi] = hhmm.split(':').map(Number);
-  const next = closeHour > 0 && h < startHour ? 1 : 0;
+  const next = closeHour > 0 && closeHour <= startHour && h < closeHour ? 1 : 0;
   return new Date(y, m - 1, d + next, h, mi).getTime();
 }
 
@@ -116,4 +120,61 @@ export function distanceM(a: { lat: number; lon: number }, b: { lat: number; lon
   const dLat = (b.lat - a.lat) * rad, dLon = (b.lon - a.lon) * rad;
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** Where someone stands right now on their rostered day. */
+export type LiveState =
+  | { kind: 'off'; why: 'rest' | 'leave' | 'none' }
+  | { kind: 'upcoming'; start: number }
+  | { kind: 'due'; start: number; minLate: number } // started, still inside the grace
+  | { kind: 'missing'; start: number; minLate: number } // past the grace, not timed in
+  | { kind: 'in'; since: number; lateMin: number; end?: number; overMin: number } // overMin: still in past the block end
+  | { kind: 'between'; next: number } // split shift: first block done, next one later
+  | { kind: 'done'; undertimeMin: number; lateMin: number }
+  | { kind: 'absent' }
+  | { kind: 'unrostered-in'; since: number };
+
+export function liveState(planKind: 'work' | 'rest' | 'leave' | undefined, blocks: Span[], punches: { in: number; out?: number }[], r: AttendanceRules, now = Date.now()): LiveState {
+  const open = punches.find((p) => !p.out);
+  if (!blocks.length) return open ? { kind: 'unrostered-in', since: open.in } : { kind: 'off', why: planKind === 'rest' ? 'rest' : planKind === 'leave' ? 'leave' : 'none' };
+  const day = computeDay(blocks, punches, r, now);
+  if (open) {
+    const b = day.blocks.find((x) => x.open) ?? day.blocks[day.blocks.length - 1];
+    return { kind: 'in', since: open.in, lateMin: b.lateMin, end: b.end, overMin: Math.max(0, Math.round((now - b.end) / MIN)) };
+  }
+  const cur = day.blocks.find((b) => b.start <= now && now < b.end && b.firstIn === undefined);
+  if (cur) {
+    const minLate = Math.round((now - cur.start) / MIN);
+    return minLate <= r.graceMin ? { kind: 'due', start: cur.start, minLate } : { kind: 'missing', start: cur.start, minLate };
+  }
+  const next = day.blocks.find((b) => b.start > now);
+  if (next) return day.blocks.some((b) => b.firstIn !== undefined) ? { kind: 'between', next: next.start } : { kind: 'upcoming', start: next.start };
+  if (day.absent) return { kind: 'absent' };
+  return { kind: 'done', undertimeMin: day.undertimeMin, lateMin: day.blocks.reduce((a, b) => a + b.lateMin, 0) };
+}
+
+/** How reliable someone was over a range of days (past days only). */
+export interface Performance {
+  rostered: number; present: number; absent: number; // days
+  blocks: number; onTime: number; late: number; // attended blocks
+  lateMin: number; chargedLateMin: number; undertimeMin: number; otMin: number; paidMin: number; nightMin: number;
+  unrostered: number; // days worked that were not on the roster
+  attendancePct: number; punctualPct: number;
+}
+export function performanceOf(days: { result: DayResult }[], r: AttendanceRules): Performance {
+  const p: Performance = { rostered: 0, present: 0, absent: 0, blocks: 0, onTime: 0, late: 0, lateMin: 0, chargedLateMin: 0, undertimeMin: 0, otMin: 0, paidMin: 0, nightMin: 0, unrostered: 0, attendancePct: 0, punctualPct: 0 };
+  for (const { result: d } of days) {
+    if (d.offRoster) p.unrostered++;
+    if (!d.blocks.length) continue;
+    const attended = d.blocks.filter((b) => b.firstIn !== undefined);
+    const over = d.absent || attended.length > 0; // days still to come do not count
+    if (!over) continue;
+    p.rostered++;
+    if (d.absent) p.absent++; else p.present++;
+    for (const b of attended) { p.blocks++; if (b.lateMin > r.graceMin) { p.late++; p.lateMin += b.lateMin; } else p.onTime++; }
+    p.chargedLateMin += d.chargedLateMin; p.undertimeMin += d.undertimeMin; p.otMin += d.otMin; p.paidMin += d.paidMin; p.nightMin += d.nightMin;
+  }
+  p.attendancePct = p.rostered ? Math.round((p.present / p.rostered) * 100) : 0;
+  p.punctualPct = p.blocks ? Math.round((p.onTime / p.blocks) * 100) : 0;
+  return p;
 }
