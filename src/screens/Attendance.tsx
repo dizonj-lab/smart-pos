@@ -3,6 +3,10 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { can, checkPin, lockedFor } from '../auth';
 import { fixTime, hoursText, isForgotten, minutes, openRecord, punch, punchAllowed, records, scheduleNote, toCsv, weekStart, type Punch } from '../attendance';
 import { FixInbox, MyPeriods, TeamPeriod } from './AttendancePeriods';
+import { kioskText, PerformanceView, TodayBoard, useBoard } from './AttendanceBoard';
+
+type View = 'today' | 'period' | 'performance' | 'records';
+const VIEWS: [View, string][] = [['today', 'Today'], ['period', 'Pay period'], ['performance', 'Performance'], ['records', 'Punches']];
 import { db, type Attendance, type User } from '../db';
 import { Avatar, useToast, useUser } from '../ui';
 import { PinPad } from './Lock';
@@ -33,6 +37,14 @@ function PunchResult({ p, user, note, onDone }: { p: Punch; user: User; note?: s
   );
 }
 
+/** Under each name on the kiosk: working, due, late, or when the shift starts. */
+function TileState({ u, board, working }: { u: User; board: ReturnType<typeof useBoard>; working: boolean }) {
+  const row = board?.rows.find((r) => r.user.uid === u.uid);
+  const t = row ? kioskText(row.state) : { text: working ? 'Working now' : 'Not timed in', tone: working ? 'ok' : 'mut' };
+  const color = { ok: 'var(--ok)', warn: 'var(--warn)', mut: 'var(--mut)' }[t.tone];
+  return <span style={{ fontSize: 15, fontWeight: 600, color, lineHeight: 1.25 }}>{working || row?.state.kind === 'in' ? '● ' : '○ '}{t.text}</span>;
+}
+
 /**
  * The attendance page: tap your name, enter your PIN, and it records TIME IN or TIME OUT.
  * Then it shows only your own records, and goes back by itself after 20 seconds.
@@ -47,6 +59,7 @@ export function AttendanceKiosk({ onExit }: { onExit?: () => void }) {
   const [now, setNow] = useState(Date.now());
   const working = useLiveQuery(async () => new Set((await db.attendance.filter((r) => !r.out && !isForgotten(r)).toArray()).map((r) => r.userUid)), []) ?? new Set<string>();
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(t); }, []);
+  const board = useBoard();
   const reset = () => { setWho(null); setPin(''); setResult(null); };
   useEffect(() => { if (!result) return; const t = setTimeout(reset, 20_000); return () => clearTimeout(t); }, [result]);
   const nextIsOut = who ? working.has(who.uid!) : false;
@@ -86,7 +99,7 @@ export function AttendanceKiosk({ onExit }: { onExit?: () => void }) {
                   <Avatar name={u.name} photo={u.photo} size={72} />
                   <span style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
                     {u.name}
-                    <span style={{ fontSize: 16, fontWeight: 600, color: working.has(u.uid!) ? 'var(--ok)' : 'var(--mut)' }}>{working.has(u.uid!) ? '● Working now' : '○ Not timed in'}</span>
+                    <TileState u={u} board={board} working={working.has(u.uid!)} />
                   </span>
                 </button>
               ))}
@@ -158,26 +171,37 @@ function TeamAttendance() {
     a.href = URL.createObjectURL(new Blob([toCsv([...recs].reverse())], { type: 'text/csv' }));
     a.download = `attendance-${new Date(from).toISOString().slice(0, 10)}.csv`; a.click();
   };
+  const [view, setView] = useState<View>(() => { try { return (localStorage.getItem('smartpos.attView') as View) || 'today'; } catch { return 'today'; } });
+  const pick = (v: View) => { setView(v); try { localStorage.setItem('smartpos.attView', v); } catch { /* private mode */ } };
+  const startFix = (r: Attendance) => { setFixing(r); setOutAt(local(Math.min(Date.now(), r.in + 8 * 3600_000))); };
   return (
     <>
       <div className="head">
         <div className="grow"><div className="muted small">Everyone's time in and out · staff only see their own</div><h1 style={{ fontSize: 28 }}>Attendance</h1></div>
+        <div className="glass row" role="tablist" style={{ padding: 4, borderRadius: 14, gap: 4 }}>
+          {VIEWS.map(([v, label]) => <button key={v} role="tab" aria-selected={view === v} className={`btn ${view === v ? 'primary' : 'ghost'}`} style={{ height: 40, border: 0 }} onClick={() => pick(v)}>{label}</button>)}
+        </div>
+      </div>
+      <FixInbox />
+      {view === 'today' && <TodayBoard onSetOut={startFix} />}
+      {view === 'period' && <TeamPeriod />}
+      {view === 'performance' && <PerformanceView />}
+      {view === 'records' && (<>
+      <div className="row" style={{ gap: 10 }}>
         <div className="glass row" style={{ padding: 4, borderRadius: 14, gap: 4 }}>
           <button className="btn ghost" style={{ width: 44, padding: 0, border: 0 }} aria-label="Previous week" onClick={() => setWeeksBack(weeksBack + 1)}>‹</button>
           <div style={{ minWidth: 150, textAlign: 'center', fontWeight: 600 }}>{weeksBack === 0 ? 'This week' : `Week of ${date(from)}`}</div>
           <button className="btn ghost" style={{ width: 44, padding: 0, border: 0 }} aria-label="Next week" disabled={weeksBack === 0} onClick={() => setWeeksBack(weeksBack - 1)}>›</button>
         </div>
-        <button className="btn" onClick={download}>Download CSV</button>
+        <span className="grow" />
+        <button className="btn" onClick={download}>Download punches CSV</button>
       </div>
       <div className="row" style={{ flexWrap: 'wrap', gap: 10 }}>
         {[...totals.values()].map((t) => (
           <div key={t.name} className="glass" style={{ padding: '10px 14px', minWidth: 170 }}><div className="muted small">{t.name}</div><div style={{ fontSize: 20, fontWeight: 700 }}>{hoursText(t.min)}</div>{t.open > 0 && <div className="small" style={{ color: 'var(--warn)' }}>{t.open} open</div>}</div>
         ))}
       </div>
-      <FixInbox />
       <section className="glass scroll" style={{ padding: 12, flex: 1 }}>
-        <TeamPeriod />
-        <h3 style={{ margin: '14px 4px 6px' }}>Time records this week</h3>
         {!recs.length && <p className="muted" style={{ textAlign: 'center' }}>No time records this week.</p>}
         {recs.length > 0 && (
           <table>
@@ -190,13 +214,14 @@ function TeamAttendance() {
                   <td>{time(r.in)}</td>
                   <td>{r.out ? time(r.out) : isForgotten(r) ? <span className="chip warn">Forgot to time out</span> : <span className="chip ok">Working</span>}</td>
                   <td className="num">{r.out ? hoursText(minutes(r)) : ''}</td>
-                  <td className="num">{!r.out && <button className="btn" style={{ height: 40 }} onClick={() => { setFixing(r); setOutAt(local(Math.min(Date.now(), r.in + 8 * 3600_000))); }}>Set time out</button>}</td>
+                  <td className="num">{!r.out && <button className="btn" style={{ height: 40 }} onClick={() => startFix(r)}>Set time out</button>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
       </section>
+      </>)}
       {fixing && (
         <div className="overlay" role="dialog" aria-modal="true" aria-label="Set time out">
           <div className="glass" style={{ width: 420, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>

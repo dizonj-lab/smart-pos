@@ -53,3 +53,27 @@ describe('roster and time against it', () => {
     expect((far as any).why).toMatch(/within 100 m/);
   });
 });
+
+describe('today board, performance and the period spreadsheet', () => {
+  it('shows who is missing and who is in, scores the period, and lists each day in the CSV', async () => {
+    const ana = await createUser('Ana', 'cashier', '258014');
+    const ben = await createUser('Ben', 'cashier', '258014');
+    const day = await today();
+    await setRosterDay(day, ana.uid!, 'work', [{ start: '19:00', end: '06:00' }]);
+    await setRosterDay(day, ben.uid!, 'rest');
+    const start = (await dayResult(ana.uid!, day)).result.blocks[0].start;
+    const { todayBoard, teamPerformance, periodCsv } = await import('./attendance');
+    const s1 = (await todayBoard(start + 20 * 60_000)).rows;
+    expect(s1.find((r) => r.user.name === 'Ana')!.state).toMatchObject({ kind: 'missing', minLate: 20 });
+    expect(s1.find((r) => r.user.name === 'Ben')!.state).toEqual({ kind: 'off', why: 'rest' });
+    const id = await db.attendance.add({ userUid: ana.uid!, name: 'Ana', day, in: start + 20 * 60_000 });
+    expect((await todayBoard(start + 3600_000)).rows.find((r) => r.user.name === 'Ana')!.state).toMatchObject({ kind: 'in', lateMin: 20 });
+    await db.attendance.update(id, { out: start + 11 * 3600_000 });
+    const perf = await teamPerformance([day], start + 12 * 3600_000);
+    expect(perf.find((p) => p.user.name === 'Ana')!.perf).toMatchObject({ present: 1, late: 1, punctualPct: 0, attendancePct: 100, chargedLateMin: 30 });
+    const csv = await periodCsv({ from: day, to: day }, start + 12 * 3600_000);
+    expect(csv.split('\n')[0]).toMatch(/^Name,Day,Roster/);
+    expect(csv).toMatch(new RegExp(`Ana,${day},work,19:00-06:00,19:20,06:00,20,30,0,`));
+    expect(csv).toMatch(new RegExp(`Ben,${day},rest,.*,rest`));
+  });
+});

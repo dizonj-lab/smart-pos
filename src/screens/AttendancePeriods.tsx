@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { decideFix, periodRows, requestFix } from '../attendance';
+import { decideFix, periodCsv, periodRows, requestFix } from '../attendance';
 import { db, today, type Attendance, type RosterDay, type User } from '../db';
 import { periodOf, previousPeriod, type DayResult } from '../timecalc';
 import { useToast } from '../ui';
@@ -11,7 +11,7 @@ const dayLabel = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en
 export const hm = (min: number) => (min ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}` : '–');
 
 /** Changes whenever any record in the table is added or edited, so period totals recompute. */
-const useLastChange = (t: 'attendance' | 'roster') => useLiveQuery(async () => `${await db[t].count()}:${(await db[t].orderBy('updatedAt').last())?.updatedAt ?? 0}`, [t]);
+export const useLastChange = (t: 'attendance' | 'roster') => useLiveQuery(async () => `${await db[t].count()}:${(await db[t].orderBy('updatedAt').last())?.updatedAt ?? 0}`, [t]);
 
 export function totalsOf(rows: Row[]) {
   const t = { days: 0, paid: 0, ot: 0, night: 0, late: 0, under: 0, absent: 0, off: 0 };
@@ -175,8 +175,18 @@ export function TeamPeriod() {
   useEffect(() => { if (p) Promise.all(users.map(async (u) => ({ u, t: totalsOf(await periodRows(u.uid!, p)) }))).then(setData); }, [p?.from, users.length, att, ros]);
   if (!p) return null;
   return (
-    <section className="glass" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <div className="row" style={{ justifyContent: 'space-between' }}><strong>Pay period totals (from the roster)</strong><PeriodPicker label={p.label} isCurrent={isCurrent} back={back} fwd={fwd} /></div>
+    <section className="glass scroll" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
+      <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <div><strong>Pay period totals (from the roster)</strong><div className="muted small">The spreadsheet has one row per person per day: the input for payroll.</div></div>
+        <div className="row">
+          <button className="btn" onClick={async () => {
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(new Blob([await periodCsv(p)], { type: 'text/csv' }));
+            a.download = `attendance-${p.from}-to-${p.to}.csv`; a.click();
+          }}>Download period CSV</button>
+          <PeriodPicker label={p.label} isCurrent={isCurrent} back={back} fwd={fwd} />
+        </div>
+      </div>
       <table>
         <thead><tr><th>Name</th><th className="num">Days</th><th className="num">Paid h</th><th className="num">OT</th><th className="num">Night</th><th className="num">Late</th><th className="num">Under</th><th className="num">Absent</th><th className="num">Not rostered</th></tr></thead>
         <tbody>
