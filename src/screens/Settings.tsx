@@ -89,6 +89,7 @@ export default function SettingsScreen() {
           <p className="muted small" style={{ margin: 0 }}>Resetting deletes this tablet's sales, stock and menus, and reloads the item catalog from the utak export. With sync on, everything the outlet has synced comes back on the next sync.</p>
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
             : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload the utak catalog</button></div>}
+          <DemoPanel />
         </section>
         <SyncPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -653,4 +654,26 @@ function InviteMaker() {
         <button className="btn" onClick={async () => { try { await navigator.clipboard.writeText(code); toast({ text: 'Invite code copied' }); } catch { toast({ text: 'Copy the code by hand', bad: true }); } }}>Copy</button></div>}
     </div>
   );
+}
+
+/** Fills this tablet with a month of made-up outlet data for demos, on its own outlet code. */
+function DemoPanel() {
+  const toast = useToast();
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const go = async () => {
+    setBusy(true);
+    try {
+      const { loadDemo, DEMO_PINS } = await import('../demo');
+      const r = await loadDemo();
+      toast({ text: `Demo loaded: ${r.staff} staff, ${r.sales} sales over ${r.days} days. Supervisor PIN ${DEMO_PINS.supervisor}, staff ${DEMO_PINS.staff}.` });
+      setTimeout(() => location.reload(), 2500);
+    } catch (e) { toast({ text: 'Could not load the demo: ' + (e as Error).message, bad: true }); setBusy(false); }
+  };
+  return <>
+    <h2 style={{ fontSize: 20, marginTop: 8 }}>Demo data</h2>
+    <p className="muted small" style={{ margin: 0 }}>For showing the app: 26 staff with a month of roster and time in/out, three deliveries a night, sales on two drawers and the 12 PM leftovers. It replaces this tablet's data and switches sync to the demo outlet code (kusinaku-demo), so a real outlet is never touched. Sign in as Maria Santos or Ben Reyes (supervisor PIN 999999); everyone else uses 123456.</p>
+    {!ask ? <button className="btn" onClick={() => setAsk(true)}>Load demo data…</button>
+      : <div className="row"><button className="btn grow" disabled={busy} onClick={() => setAsk(false)}>Cancel</button><button className="btn primary grow" disabled={busy} onClick={go}>{busy ? 'Loading…' : "Replace this tablet's data with the demo"}</button></div>}
+  </>;
 }

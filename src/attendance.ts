@@ -26,7 +26,7 @@ export async function punch(user: User, now = Date.now()): Promise<Punch> {
     await db.attendance.update(open.id!, { out: now });
     return { kind: 'out', rec: { ...open, out: now } };
   }
-  const rec: Attendance = { userUid: user.uid!, name: user.name, in: now, day: await today() };
+  const rec: Attendance = { userUid: user.uid!, name: user.name, in: now, day: await punchDay(user.uid!, now) };
   rec.id = await db.attendance.add(rec);
   return { kind: 'in', rec };
 }
@@ -68,6 +68,8 @@ export function toCsv(rows: Attendance[]) {
 // ---------- Roster, schedule checks, pay periods and time fixes ----------
 import { DEFAULT_RULES, DEVICE, getSettings, type AttendanceRules, type RosterDay, type Settings, type TimeFix } from './db';
 import { businessHours, DEFAULT_SHIFTS } from './shifts';
+import { businessDayOf } from './money';
+import { addDays } from './db';
 import { blockSpan, computeDay, daysIn, distanceM, liveState, performanceOf, type DayResult, type LiveState, type Performance, type Span } from './timecalc';
 
 export const rulesOf = (s: Settings): AttendanceRules => ({ ...DEFAULT_RULES, ...(s.attRules ?? {}) });
@@ -95,6 +97,28 @@ export async function copyFourWeeksBack(days: string[]) {
   }
 }
 
+/**
+ * The business day a time-in belongs to: the day of the person's roster block closest to it (within 3 hours),
+ * so a chef who starts at 11 AM for tonight's 6:30 PM delivery is counted on tonight's day, not last night's.
+ * Without a nearby block, it is the business day of the clock.
+ */
+export async function punchDay(userUid: string, now = Date.now()): Promise<string> {
+  const s = await getSettings();
+  const { startHour, closeHour } = hoursOf(s);
+  const base = businessDayOf(new Date(now), startHour, closeHour);
+  let best = { day: base, gap: 3 * 3600_000 + 1 };
+  for (const day of [addDays(base, -1), base, addDays(base, 1)]) {
+    const plan = await db.roster.where('uid').equals(`roster:${day}:${userUid}`).first();
+    if (plan?.kind !== 'work') continue;
+    for (const b of plan.blocks) {
+      const sp = blockSpan(day, b, startHour, closeHour);
+      const gap = now < sp.start ? sp.start - now : now > sp.end ? now - sp.end : 0;
+      if (gap < best.gap) best = { day, gap };
+    }
+  }
+  return best.day;
+}
+
 /** One person's day worked out against the roster. */
 export async function dayResult(userUid: string, day: string, now = Date.now()): Promise<{ plan?: RosterDay; result: DayResult; recs: Attendance[]; spans: Span[] }> {
   const s = await getSettings();
@@ -113,7 +137,7 @@ export async function periodRows(userUid: string, p: { from: string; to: string 
 
 /** What the person sees right after timing in: on time, late (and what is charged), or not on today's roster. */
 export async function scheduleNote(userUid: string, at: number): Promise<string> {
-  const { result, plan } = await dayResult(userUid, await today(), at);
+  const { result, plan } = await dayResult(userUid, await punchDay(userUid, at), at);
   if (!plan || plan.kind !== 'work') return plan?.kind === 'leave' ? 'You are on leave today. Tell your supervisor.' : "You are not on today's roster. Tell your supervisor; unrostered time is not paid.";
   const b = result.blocks.find((x) => at < x.end) ?? result.blocks[result.blocks.length - 1];
   const t = new Date(b.start).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });

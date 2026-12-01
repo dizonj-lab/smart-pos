@@ -67,8 +67,12 @@ describe('business-day dates', () => {
   it('keeps afternoon blocks between closing and opening on the same date', () => {
     const d = new Date(blockSpan('2026-12-01', { start: '14:00', end: '22:00' }, 19, 12).start);
     expect([d.getDate(), d.getHours()]).toEqual([1, 14]);
+    // A daytime block that runs into the gap (a chef cooking 11 AM to 5:30 PM for tonight) is on that date too.
     const m = new Date(blockSpan('2026-12-01', { start: '11:00', end: '17:30' }, 19, 12).start);
-    expect([m.getDate(), m.getHours()]).toEqual([2, 11]);
+    expect([m.getDate(), m.getHours()]).toEqual([1, 11]);
+    // The Day shift that ends at closing is still the next morning.
+    const ds = new Date(blockSpan('2026-12-01', { start: '04:00', end: '12:00' }, 19, 12).start);
+    expect([ds.getDate(), ds.getHours()]).toEqual([2, 4]);
   });
 });
 
