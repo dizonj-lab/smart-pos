@@ -64,3 +64,108 @@ export function toCsv(rows: Attendance[]) {
   for (const r of rows) lines.push([q(r.name), r.day, q(t(r.in)), q(t(r.out)), r.out ? (minutes(r) / 60).toFixed(2) : '', q(r.fixedBy ?? '')].join(','));
   return lines.join('\r\n');
 }
+
+// ---------- Roster, schedule checks, pay periods and time fixes ----------
+import { DEFAULT_RULES, DEVICE, getSettings, type AttendanceRules, type RosterDay, type Settings, type TimeFix } from './db';
+import { businessHours, DEFAULT_SHIFTS } from './shifts';
+import { blockSpan, computeDay, daysIn, distanceM, type DayResult } from './timecalc';
+
+export const rulesOf = (s: Settings): AttendanceRules => ({ ...DEFAULT_RULES, ...(s.attRules ?? {}) });
+const hoursOf = (s: Settings) => businessHours(s.shifts ?? DEFAULT_SHIFTS, s.dayStartsWith);
+
+export async function setRosterDay(day: string, userUid: string, kind: RosterDay['kind'], blocks: RosterDay['blocks'] = []) {
+  const uid = `roster:${day}:${userUid}`;
+  const cur = await db.roster.where('uid').equals(uid).first();
+  const rec: RosterDay = { ...(cur ?? {}), uid, day, userUid, kind, blocks: kind === 'work' ? blocks : [] };
+  if (cur) await db.roster.put({ ...rec, id: cur.id }); else await db.roster.add(rec);
+}
+export async function clearRosterDay(day: string, userUid: string) {
+  const cur = await db.roster.where('uid').equals(`roster:${day}:${userUid}`).first();
+  if (cur) await db.roster.delete(cur.id!);
+}
+export const rosterRange = (from: string, to: string) => db.roster.where('day').between(from, to, true, true).toArray();
+
+/** Copies each day from the same weekday 4 weeks earlier (a month of patterns), for every person. */
+export async function copyFourWeeksBack(days: string[]) {
+  for (const day of days) {
+    const [y, m, d] = day.split('-').map(Number);
+    const src = new Date(y, m - 1, d - 28);
+    const srcDay = `${src.getFullYear()}-${String(src.getMonth() + 1).padStart(2, '0')}-${String(src.getDate()).padStart(2, '0')}`;
+    for (const r of await db.roster.where('day').equals(srcDay).toArray()) await setRosterDay(day, r.userUid, r.kind, r.blocks);
+  }
+}
+
+/** One person's day worked out against the roster. */
+export async function dayResult(userUid: string, day: string, now = Date.now()): Promise<{ plan?: RosterDay; result: DayResult; recs: Attendance[] }> {
+  const s = await getSettings();
+  const { startHour, closeHour } = hoursOf(s);
+  const plan = await db.roster.where('uid').equals(`roster:${day}:${userUid}`).first();
+  const recs = await db.attendance.where('day').equals(day).filter((r) => r.userUid === userUid).toArray();
+  const spans = plan?.kind === 'work' ? plan.blocks.map((b) => blockSpan(day, b, startHour, closeHour)) : [];
+  return { plan, recs, result: computeDay(spans, recs, rulesOf(s), now) };
+}
+
+export async function periodRows(userUid: string, p: { from: string; to: string }, now = Date.now()) {
+  const rows = [];
+  for (const day of daysIn(p)) rows.push({ day, ...(await dayResult(userUid, day, now)) });
+  return rows;
+}
+
+/** What the person sees right after timing in: on time, late (and what is charged), or not on today's roster. */
+export async function scheduleNote(userUid: string, at: number): Promise<string> {
+  const { result, plan } = await dayResult(userUid, await today(), at);
+  if (!plan || plan.kind !== 'work') return plan?.kind === 'leave' ? 'You are on leave today. Tell your supervisor.' : "You are not on today's roster. Tell your supervisor; unrostered time is not paid.";
+  const b = result.blocks.find((x) => at < x.end) ?? result.blocks[result.blocks.length - 1];
+  const t = new Date(b.start).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+  const late = Math.round((at - b.start) / 60_000);
+  const r = rulesOf(await getSettings());
+  if (late < -60) {
+    const when = new Date(b.start).toDateString() === new Date(at).toDateString() ? t : new Date(b.start).toLocaleString('en-PH', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    return `Early · your block starts ${when}. Time before it is not paid.`;
+  }
+  if (late <= 0) return `On time · your block starts ${t}`;
+  if (late <= r.graceMin) return `On time (within the ${r.graceMin}-minute grace) · started ${t}`;
+  return `Late ${late} min · counted as ${Math.ceil(late / r.lateStepMin) * r.lateStepMin} min · started ${t}`;
+}
+
+/** Time in only on allowed tablets and near the outlet, when the supervisor turned those on. */
+export async function punchAllowed(getPosition?: () => Promise<{ lat: number; lon: number }>): Promise<{ ok: true } | { ok: false; why: string }> {
+  const s = await getSettings();
+  if (s.punchDevices?.on && !s.punchDevices.allowed.some((d) => d.id === DEVICE)) return { ok: false, why: 'This tablet is not set up for time in. Use the attendance tablet, or ask a supervisor to allow this one.' };
+  const place = s.punchPlace;
+  if (place?.on) {
+    let here: { lat: number; lon: number };
+    try { here = await (getPosition ?? currentPosition)(); }
+    catch { return { ok: false, why: 'Cannot check your location. Allow location for this app, use the HTTPS address, and try again.' }; }
+    const d = distanceM(here, place);
+    if (d > place.radiusM) return { ok: false, why: `You are about ${Math.round(d)} m from ${place.label || 'the outlet'}. Time in only works within ${place.radiusM} m.` };
+  }
+  return { ok: true };
+}
+export function currentPosition(): Promise<{ lat: number; lon: number }> {
+  return new Promise((ok, bad) => {
+    if (!navigator.geolocation) return bad(new Error('No location on this device'));
+    navigator.geolocation.getCurrentPosition((p) => ok({ lat: p.coords.latitude, lon: p.coords.longitude }), bad, { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 });
+  });
+}
+
+// Time fixes: staff ask, a supervisor decides. Staff never change their own time.
+export async function requestFix(user: User, day: string, f: { attendanceUid?: string; wantIn?: number; wantOut?: number; reason: string }) {
+  if (!f.reason.trim()) throw new Error('Write a short reason');
+  if (f.wantIn === undefined && f.wantOut === undefined) throw new Error('Set the time in or time out you want');
+  await db.fixes.add({ userUid: user.uid!, name: user.name, day, ...f, reason: f.reason.trim(), status: 'pending', createdAt: Date.now() });
+}
+export async function decideFix(id: number, approve: boolean) {
+  const fx = await db.fixes.get(id);
+  if (!fx || fx.status !== 'pending') throw new Error('This request was already handled');
+  if (approve) {
+    const rec = fx.attendanceUid ? await db.attendance.where('uid').equals(fx.attendanceUid).first() : undefined;
+    if (rec) await fixTime(rec.id!, { ...(fx.wantIn !== undefined ? { in: fx.wantIn } : {}), ...(fx.wantOut !== undefined ? { out: fx.wantOut } : {}) });
+    else {
+      if (fx.wantIn === undefined) throw new Error('A missed time-in needs the time in');
+      await db.attendance.add({ userUid: fx.userUid, name: fx.name, in: fx.wantIn, out: fx.wantOut, day: fx.day, fixedBy: getActor()?.name });
+    }
+  }
+  await db.fixes.update(id, { status: approve ? 'approved' : 'declined', decidedBy: getActor()?.name, decidedAt: Date.now() });
+}
+export type { TimeFix };
