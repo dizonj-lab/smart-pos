@@ -16,7 +16,7 @@ const isBuiltin = (r: Role): r is BuiltinRole => (ROLES as string[]).includes(r)
 
 /** The pages each role opens unless a supervisor changes it in Settings. */
 export const DEFAULT_TABS: Record<BuiltinRole, Tab[]> = {
-  supervisor: ['register', 'kitchen', 'menu', 'inventory', 'sales', 'monitor', 'ask', 'report', 'shift', 'attendance', 'settings'],
+  supervisor: ['register', 'kitchen', 'menu', 'inventory', 'sales', 'monitor', 'ask', 'report', 'shift', 'attendance', 'roster', 'settings'],
   cashier: ['register', 'menu', 'sales', 'shift', 'attendance'],
   kitchen: ['kitchen', 'menu', 'inventory', 'attendance'],
   auditor: ['sales', 'monitor', 'report', 'inventory'],

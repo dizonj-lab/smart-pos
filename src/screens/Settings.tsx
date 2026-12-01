@@ -18,6 +18,7 @@ import { qrSvg } from '../qr';
 import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } from '../sync';
 import { loadSlm, removeSlm, SLM_SIZE } from '../slm';
 import { useSlm } from './Help';
+import { AttendanceRulesPanel } from './AttendanceSettings';
 import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
 
 type SettingsTab = 'outlet' | 'staff' | 'principals' | 'device';
@@ -68,6 +69,7 @@ export default function SettingsScreen() {
       <div className="scroll" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start', flex: 1, minHeight: 0 }}>
         <UsersPanel />
         <AccessPanel />
+        <AttendanceRulesPanel />
       </div>
       )}
       {tab === 'principals' && (
@@ -238,7 +240,7 @@ function UsersPanel() {
 
 const PAGE_ROWS: [Tab, string][] = [
   ['register', 'Register'], ['kitchen', 'Kitchen'], ['menu', 'Menu'], ['inventory', 'Inventory'], ['sales', 'Sales'], ['monitor', 'Sales monitor'], ['ask', 'Ask (AI helper)'],
-  ['report', 'iQOR report'], ['shift', 'Shift and cash count'], ['attendance', 'Attendance'],
+  ['report', 'iQOR report'], ['shift', 'Shift and cash count'], ['attendance', 'Attendance'], ['roster', 'Roster (plan the month)'],
 ];
 const PERM_ROWS: [Perm, string][] = [
   ['sell', 'Ring up sales'], ['void', 'Void a sale without asking'], ['menu', 'Set the day\'s menu'],

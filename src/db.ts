@@ -136,6 +136,38 @@ export interface Attendance extends Synced {
   fixedBy?: string; // supervisor who set or corrected a time
 }
 
+/** One person's plan for one business day: work blocks (one, or several for a split shift), rest or leave. */
+export interface RosterDay extends Synced {
+  id?: number;
+  day: string; // business day
+  userUid: string;
+  kind: 'work' | 'rest' | 'leave';
+  blocks: { start: string; end: string; shift?: string }[]; // 'HH:MM'; a block can run past midnight
+}
+
+/** A staff member asks for a time to be corrected; a supervisor approves or declines. */
+export interface TimeFix extends Synced {
+  id?: number;
+  userUid: string;
+  name: string;
+  day: string;
+  attendanceUid?: string; // the record to correct; none when the whole punch was missed
+  wantIn?: number;
+  wantOut?: number;
+  reason: string;
+  status: 'pending' | 'approved' | 'declined';
+  decidedBy?: string;
+  decidedAt?: number;
+  createdAt: number;
+}
+
+export interface AttendanceRules {
+  graceMin: number; // late up to this many minutes is not charged (10)
+  lateStepMin: number; // after the grace, lateness is charged in steps of this many minutes (15)
+  breakMinPer4h: number; // unpaid break per 4 scheduled hours (30: 1 hour for 8 hours, 30 min for 5 hours)
+}
+export const DEFAULT_RULES: AttendanceRules = { graceMin: 10, lateStepMin: 15, breakMinPer4h: 30 };
+
 export interface Settings extends Synced {
   key: 'main';
   outlet: string;
@@ -152,7 +184,10 @@ export interface Settings extends Synced {
   /** Pages and actions per role, set by a supervisor. Missing roles use the defaults in auth.ts. */
   access?: Partial<Record<Role, { tabs: Tab[]; perms: Perm[] }>>;
   roleNames?: Partial<Record<Role, string>>;
-  groups?: { id: string; name: string }[]; // user groups a supervisor added; their pages and actions are in `access`
+  groups?: { id: string; name: string }[];
+  attRules?: Partial<AttendanceRules>;
+  punchPlace?: { on: boolean; lat: number; lon: number; radiusM: number; label?: string }; // time in only near the outlet
+  punchDevices?: { on: boolean; allowed: { id: string; name: string }[] }; // time in only on these tablets // user groups a supervisor added; their pages and actions are in `access`
   shifts?: ShiftTemplate[]; // named shifts with start and end times (default: PM shift 7 PM to 6 AM, Day shift 4 AM to 12 PM)
   dayStartsWith?: string; // id of the shift that starts the business day
   receipt?: Partial<import('./receipt').ReceiptConfig>; // receipt header, footer and what shows on it
@@ -176,6 +211,8 @@ export class PosDb extends Dexie {
   users!: Table<User, number>;
   attendance!: Table<Attendance, number>;
   weborders!: Table<WebOrder, number>;
+  roster!: Table<RosterDay, number>;
+  fixes!: Table<TimeFix, number>;
   constructor(name = 'smart-pos') {
     super(name);
     this.version(1).stores({
@@ -221,6 +258,8 @@ export class PosDb extends Dexie {
     this.version(5).stores({ attendance: '++id, &uid, updatedAt, userUid, day, in' });
     // v6: web orders, a local copy of what the sync service holds (not synced tablet to tablet).
     this.version(6).stores({ weborders: 'id, status, createdAt' });
+    // v7: monthly roster and time-fix requests.
+    this.version(7).stores({ roster: '++id, &uid, updatedAt, day, userUid', fixes: '++id, &uid, updatedAt, userUid, status, day' });
     for (const t of SYNCED) {
       const table = this.table(t);
       table.hook('creating', (_pk, obj: any, tx: any) => {
@@ -244,7 +283,7 @@ export class PosDb extends Dexie {
   }
 }
 
-export const SYNCED = ['settings', 'users', 'items', 'shifts', 'menus', 'sales', 'moves', 'attendance'] as const;
+export const SYNCED = ['settings', 'users', 'items', 'shifts', 'menus', 'sales', 'moves', 'attendance', 'roster', 'fixes'] as const;
 export type SyncedTable = (typeof SYNCED)[number];
 
 const rid = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36));
@@ -263,6 +302,7 @@ function uidFor(t: SyncedTable, r: any): string {
   if (t === 'settings') return 'settings:' + r.key;
   if (t === 'menus') return 'menu:' + r.day;
   if (t === 'items') return 'item:' + r.name;
+  if (t === 'roster') return `roster:${r.day}:${r.userUid}`; // one plan per person per day, merged across tablets
   return rid();
 }
 

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { can, checkPin, lockedFor } from '../auth';
-import { fixTime, hoursText, isForgotten, minutes, openRecord, punch, records, toCsv, weekStart, type Punch } from '../attendance';
+import { fixTime, hoursText, isForgotten, minutes, openRecord, punch, punchAllowed, records, scheduleNote, toCsv, weekStart, type Punch } from '../attendance';
+import { FixInbox, MyPeriods, TeamPeriod } from './AttendancePeriods';
 import { db, type Attendance, type User } from '../db';
 import { Avatar, useToast, useUser } from '../ui';
 import { PinPad } from './Lock';
@@ -11,32 +12,7 @@ const date = (ms: number) => new Date(ms).toLocaleDateString('en-PH', { weekday:
 const greet = (ms: number) => { const h = new Date(ms).getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 const BIG = { fontSize: 22 };
 
-/** One person's own time records: only theirs, in big plain rows. */
-function MyRecords({ user }: { user: User }) {
-  const since = weekStart() - 7 * 86_400_000; // this week and last week
-  const recs = useLiveQuery(() => records(since, user.uid!), [user.uid]) ?? [];
-  const week = recs.filter((r) => r.in >= weekStart() && r.out).reduce((a, r) => a + minutes(r), 0);
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minHeight: 0 }}>
-      <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 style={{ fontSize: 22 }}>My time records</h2>
-        <span style={BIG}>This week: <strong>{hoursText(week)}</strong></span>
-      </div>
-      <div className="scroll" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {!recs.length && <p className="muted" style={BIG}>No records yet.</p>}
-        {recs.map((r) => (
-          <div key={r.id} className="row" style={{ background: 'var(--tile)', borderRadius: 16, padding: '12px 16px', fontSize: 20, gap: 16 }}>
-            <span style={{ width: 130, fontWeight: 600 }}>{date(r.in)}</span>
-            <span className="grow">In <strong>{time(r.in)}</strong> {' · '} Out <strong>{r.out ? time(r.out) : isForgotten(r) ? 'forgot, tell your supervisor' : 'still working'}</strong></span>
-            <span style={{ fontWeight: 700 }}>{r.out ? hoursText(minutes(r)) : ''}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function PunchResult({ p, user, onDone }: { p: Punch; user: User; onDone: () => void }) {
+function PunchResult({ p, user, note, onDone }: { p: Punch; user: User; note?: string; onDone: () => void }) {
   const at = p.kind === 'out' ? p.rec.out! : p.rec.in;
   const color = p.kind === 'in' ? 'rgba(21,128,61,.35)' : p.kind === 'out' ? 'rgba(220,90,40,.35)' : 'var(--tile2)';
   return (
@@ -46,11 +22,12 @@ function PunchResult({ p, user, onDone }: { p: Punch; user: User; onDone: () => 
         <div style={{ fontSize: 40, fontWeight: 800, margin: '8px 0' }}>
           {p.kind === 'in' ? `✓ TIME IN  ${time(at)}` : p.kind === 'out' ? `✓ TIME OUT  ${time(at)}` : 'Already recorded'}
         </div>
+        {note && p.kind === 'in' && <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 6 }}>{note}</div>}
         <div style={{ fontSize: 20 }}>
           {p.kind === 'in' ? 'Have a good shift.' : p.kind === 'out' ? `You worked ${hoursText(minutes(p.rec))}. Ingat pauwi!` : `Your last time ${p.rec.out ? 'out' : 'in'} was at ${time(p.rec.out ?? p.rec.in)}, less than a minute ago.`}
         </div>
       </div>
-      <MyRecords user={user} />
+      <MyPeriods user={user} />
       <button className="btn primary" style={{ height: 72, fontSize: 24 }} onClick={onDone}>Done</button>
     </div>
   );
@@ -66,6 +43,7 @@ export function AttendanceKiosk({ onExit }: { onExit?: () => void }) {
   const [who, setWho] = useState<User | null>(null);
   const [pin, setPin] = useState('');
   const [result, setResult] = useState<Punch | null>(null);
+  const [note, setNote] = useState('');
   const [now, setNow] = useState(Date.now());
   const working = useLiveQuery(async () => new Set((await db.attendance.filter((r) => !r.out && !isForgotten(r)).toArray()).map((r) => r.userUid)), []) ?? new Set<string>();
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 10_000); return () => clearInterval(t); }, []);
@@ -80,8 +58,12 @@ export function AttendanceKiosk({ onExit }: { onExit?: () => void }) {
       toast({ text: wait ? `Too many wrong PINs. Wait ${wait} seconds.` : 'Wrong PIN. Try again.', bad: true });
       return setPin('');
     }
-    setResult(await punch(who));
     setPin('');
+    const ok = await punchAllowed();
+    if (!ok.ok) return toast({ text: ok.why, bad: true });
+    const p = await punch(who);
+    setNote(p.kind === 'in' ? await scheduleNote(who.uid!, p.rec.in) : '');
+    setResult(p);
   };
 
   return (
@@ -95,7 +77,7 @@ export function AttendanceKiosk({ onExit }: { onExit?: () => void }) {
           {onExit && !result && <button className="btn" style={{ height: 56, fontSize: 18 }} onClick={() => (who ? reset() : onExit())}>{who ? '‹ Back' : '‹ Back to sign in'}</button>}
         </div>
 
-        {result && who ? <PunchResult p={result} user={who} onDone={reset} /> : !who ? (
+        {result && who ? <PunchResult p={result} user={who} note={note} onDone={reset} /> : !who ? (
           <>
             <div style={{ fontSize: 24 }}>1. Tap your name</div>
             <div className="scroll" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12, alignContent: 'start' }}>
@@ -140,11 +122,17 @@ export default function AttendanceTab() {
       <>
         <div className="head"><div className="grow"><div className="muted small">Only you can see your records</div><h1 style={{ fontSize: 28 }}>My attendance</h1></div>
           <button className="btn primary" style={{ height: 64, fontSize: 22, padding: '0 28px', background: open ? 'rgb(200,90,40)' : 'rgb(21,128,61)', borderColor: 'transparent' }}
-            onClick={async () => { const p = await punch(user); toast({ text: p.kind === 'again' ? 'Already recorded a minute ago' : `TIME ${p.kind.toUpperCase()} at ${time(Date.now())}` }); }}>
+            onClick={async () => {
+              const ok = await punchAllowed();
+              if (!ok.ok) return toast({ text: ok.why, bad: true });
+              const p = await punch(user);
+              const n = p.kind === 'in' ? ' · ' + (await scheduleNote(user.uid!, p.rec.in)) : '';
+              toast({ text: p.kind === 'again' ? 'Already recorded a minute ago' : `TIME ${p.kind.toUpperCase()} at ${time(Date.now())}${n}` });
+            }}>
             {open ? `TIME OUT · in since ${time(open.in)}` : 'TIME IN'}
           </button>
         </div>
-        <section className="glass" style={{ padding: 18, flex: 1, minHeight: 0, display: 'flex' }}><MyRecords user={user} /></section>
+        <section className="glass" style={{ padding: 18, flex: 1, minHeight: 0, display: 'flex' }}><MyPeriods user={user} /></section>
       </>
     );
   }
@@ -186,7 +174,10 @@ function TeamAttendance() {
           <div key={t.name} className="glass" style={{ padding: '10px 14px', minWidth: 170 }}><div className="muted small">{t.name}</div><div style={{ fontSize: 20, fontWeight: 700 }}>{hoursText(t.min)}</div>{t.open > 0 && <div className="small" style={{ color: 'var(--warn)' }}>{t.open} open</div>}</div>
         ))}
       </div>
+      <FixInbox />
       <section className="glass scroll" style={{ padding: 12, flex: 1 }}>
+        <TeamPeriod />
+        <h3 style={{ margin: '14px 4px 6px' }}>Time records this week</h3>
         {!recs.length && <p className="muted" style={{ textAlign: 'center' }}>No time records this week.</p>}
         {recs.length > 0 && (
           <table>
