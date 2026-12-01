@@ -6,14 +6,16 @@
  *  - auditor (iQOR): read-only sales, report and inventory.
  */
 import type { Tab } from './App';
-import { db, setActor, type Role, type Settings, type User } from './db';
+import { db, setActor, type BuiltinRole, type Role, type Settings, type User } from './db';
 import { sha256Hex } from './sha256';
 
-export const ROLES: Role[] = ['supervisor', 'cashier', 'kitchen', 'auditor'];
-export const DEFAULT_ROLE_NAMES: Record<Role, string> = { supervisor: 'Supervisor', cashier: 'Cashier', kitchen: 'Kitchen', auditor: 'iQOR auditor' };
+/** Built-in groups. Supervisors can add more in Settings › Staff and access; see allRoles(). */
+export const ROLES: BuiltinRole[] = ['supervisor', 'cashier', 'kitchen', 'auditor'];
+export const DEFAULT_ROLE_NAMES: Record<BuiltinRole, string> = { supervisor: 'Supervisor', cashier: 'Cashier', kitchen: 'Kitchen', auditor: 'iQOR auditor' };
+const isBuiltin = (r: Role): r is BuiltinRole => (ROLES as string[]).includes(r);
 
 /** The pages each role opens unless a supervisor changes it in Settings. */
-export const DEFAULT_TABS: Record<Role, Tab[]> = {
+export const DEFAULT_TABS: Record<BuiltinRole, Tab[]> = {
   supervisor: ['register', 'kitchen', 'menu', 'inventory', 'sales', 'monitor', 'ask', 'report', 'shift', 'attendance', 'settings'],
   cashier: ['register', 'menu', 'sales', 'shift', 'attendance'],
   kitchen: ['kitchen', 'menu', 'inventory', 'attendance'],
@@ -21,7 +23,7 @@ export const DEFAULT_TABS: Record<Role, Tab[]> = {
 };
 
 export type Perm = 'void' | 'editItems' | 'stock' | 'menu' | 'settings' | 'sell' | 'team';
-export const DEFAULT_PERMS: Record<Role, Perm[]> = {
+export const DEFAULT_PERMS: Record<BuiltinRole, Perm[]> = {
   supervisor: ['void', 'editItems', 'stock', 'menu', 'settings', 'sell', 'team'],
   cashier: ['menu', 'sell'],
   kitchen: ['stock', 'menu'],
@@ -35,18 +37,25 @@ export const DEFAULT_PERMS: Record<Role, Perm[]> = {
  */
 let access: Settings['access'] = undefined;
 let names: Settings['roleNames'] = undefined;
-export function setAccess(s: Pick<Settings, 'access' | 'roleNames'>) { access = s.access; names = s.roleNames; }
+let groups: NonNullable<Settings['groups']> = [];
+export function setAccess(s: Partial<Pick<Settings, 'access' | 'roleNames' | 'groups'>>) { access = s.access; names = s.roleNames; groups = s.groups ?? []; }
 
-export const roleName = (r: Role) => names?.[r]?.trim() || DEFAULT_ROLE_NAMES[r];
+/** Every group: the built-in ones first, then the ones a supervisor added. */
+export const allRoles = (): Role[] => [...ROLES, ...groups.map((g) => g.id)];
+/** A new group starts with Attendance only; the supervisor ticks what else it may open. */
+export const NEW_GROUP_TABS: Tab[] = ['attendance'];
+
+export const roleName = (r: Role) => names?.[r]?.trim() || (isBuiltin(r) ? DEFAULT_ROLE_NAMES[r] : groups.find((g) => g.id === r)?.name ?? 'Removed group');
 /** Live view of the role names, so `ROLE_NAMES[role]` keeps working after a rename. */
 export const ROLE_NAMES = new Proxy({} as Record<Role, string>, {
   get: (_t, r) => roleName(r as Role),
-  ownKeys: () => ROLES,
+  ownKeys: () => allRoles(),
   getOwnPropertyDescriptor: (_t, r) => ({ value: roleName(r as Role), enumerable: true, configurable: true }),
 });
 
-export const tabsFor = (r: Role): Tab[] => (r === 'supervisor' ? DEFAULT_TABS.supervisor : access?.[r]?.tabs ?? DEFAULT_TABS[r]);
-export const permsFor = (r: Role): Perm[] => (r === 'supervisor' ? DEFAULT_PERMS.supervisor : access?.[r]?.perms ?? DEFAULT_PERMS[r]);
+// A group that was deleted (or never synced here) gets Attendance only, so nobody gains access by accident.
+export const tabsFor = (r: Role): Tab[] => (r === 'supervisor' ? DEFAULT_TABS.supervisor : access?.[r]?.tabs ?? (isBuiltin(r) ? DEFAULT_TABS[r] : NEW_GROUP_TABS));
+export const permsFor = (r: Role): Perm[] => (r === 'supervisor' ? DEFAULT_PERMS.supervisor : access?.[r]?.perms ?? (isBuiltin(r) ? DEFAULT_PERMS[r] : []));
 export const can = (u: User | null | undefined, p: Perm) => !!u && permsFor(u.role).includes(p);
 
 // Plain JS, not crypto.subtle: that only exists on HTTPS, and tablets also use plain http on port 8092.

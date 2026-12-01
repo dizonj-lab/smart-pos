@@ -30,3 +30,10 @@ export function toCentavos(v: string): number {
   if (!/^\d+(\.\d{1,2})?$/.test(v.trim())) return NaN;
   return Math.round(parseFloat(v) * 100);
 }
+
+/** A person's photo, or their first letter on the accent color when there is no photo yet. */
+export function Avatar({ name, photo, size = 44 }: { name: string; photo?: string; size?: number }) {
+  return photo
+    ? <img src={photo} alt="" style={{ width: size, height: size, borderRadius: '50%', objectFit: 'cover', flex: 'none' }} />
+    : <span aria-hidden="true" style={{ width: size, height: size, borderRadius: '50%', flex: 'none', display: 'grid', placeItems: 'center', background: 'var(--a)', color: '#fff', fontWeight: 700, fontSize: size * 0.42 }}>{name.trim().slice(0, 1).toUpperCase()}</span>;
+}

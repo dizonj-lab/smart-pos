@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { applyUpdate, describeBuild, fetchRemote, isNewer, type Remote } from '../version';
 import { db, resetAll, seedIfEmpty } from '../db';
 import type { VatMode } from '../money';
-import { useSettings, useToast, useUser } from '../ui';
-import { createUser, DEFAULT_ROLE_NAMES, permsFor, ROLE_NAMES, ROLES, setPin, tabsFor, validPin, type Perm } from '../auth';
+import { Avatar, useSettings, useToast, useUser } from '../ui';
+import { allRoles, createUser, DEFAULT_ROLE_NAMES, NEW_GROUP_TABS, permsFor, ROLE_NAMES, ROLES, setPin, tabsFor, validPin, type Perm } from '../auth';
+import { squarePhoto } from '../photo';
 import type { Tab } from '../App';
 import type { Role } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -19,6 +20,9 @@ import { loadSlm, removeSlm, SLM_SIZE } from '../slm';
 import { useSlm } from './Help';
 import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
 
+type SettingsTab = 'outlet' | 'staff' | 'principals' | 'device';
+const SETTINGS_TABS: [SettingsTab, string][] = [['outlet', 'Outlet, shifts and checkout'], ['staff', 'Staff and access'], ['principals', 'Principals'], ['device', 'Sync, look and this app']];
+
 export default function SettingsScreen() {
   const s = useSettings();
   const toast = useToast();
@@ -26,11 +30,17 @@ export default function SettingsScreen() {
   const [theme, setTheme] = useState(loadTheme);
   const setLook = (patch: Partial<typeof theme>) => { const t = { ...theme, ...patch }; setTheme(t); applyTheme(t); };
   const save = (patch: Partial<typeof s>) => db.settings.put({ ...s, ...patch });
+  const [tab, setTab] = useState<SettingsTab>(() => { try { return (localStorage.getItem('smartpos.settingsTab') as SettingsTab) || 'outlet'; } catch { return 'outlet'; } });
+  const pickTab = (t: SettingsTab) => { setTab(t); try { localStorage.setItem('smartpos.settingsTab', t); } catch { /* private mode */ } };
 
   return (
     <>
       <div className="head"><div className="grow"><div className="muted small">Applies to this outlet</div><h1 style={{ fontSize: 28 }}>Settings</h1></div></div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start' }}>
+      <div role="tablist" aria-label="Settings sections" className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+        {SETTINGS_TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={'pill' + (tab === k ? ' on' : '')} onClick={() => pickTab(k)}>{l}</button>)}
+      </div>
+      {tab === 'outlet' && (
+      <div className="scroll" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start', flex: 1, minHeight: 0 }}>
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Outlet and tax</h2>
           <label className="f">Outlet name<input className="fld" value={s.outlet} onChange={(e) => save({ outlet: e.target.value })} /></label>
@@ -41,8 +51,34 @@ export default function SettingsScreen() {
           ))}
           {s.vatMode === 'custom' && <label className="f">Custom rate (%)<input className="fld" inputMode="decimal" value={s.customPct} onChange={(e) => save({ customPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></label>}
         </section>
+        <ShiftsPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <h2 style={{ fontSize: 20 }}>iQOR, meal stubs and devices</h2>
+          <h2 style={{ fontSize: 20 }}>Closing the drawer</h2>
+          <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.blindCount ?? true} onChange={(e) => save({ blindCount: e.target.checked })} />
+            <span><strong>Blind count</strong><div className="muted small">Hide what the drawer should hold until the cash is counted.</div></span></label>
+          <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.secondCount ?? true} onChange={(e) => save({ secondCount: e.target.checked })} />
+            <span><strong>Second person counts too</strong><div className="muted small">Someone else counts with their own PIN, without seeing the first count. If the counts differ, they count again together. Both counts are kept.</div></span></label>
+        </section>
+        <QrPanel />
+        <ReceiptPanel />
+        <WebOrdersPanel />
+      </div>
+      )}
+      {tab === 'staff' && (
+      <div className="scroll" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start', flex: 1, minHeight: 0 }}>
+        <UsersPanel />
+        <AccessPanel />
+      </div>
+      )}
+      {tab === 'principals' && (
+      <div className="scroll" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start', flex: 1, minHeight: 0 }}>
+        <PrincipalsPanel />
+      </div>
+      )}
+      {tab === 'device' && (
+      <div className="scroll" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start', flex: 1, minHeight: 0 }}>
+        <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <h2 style={{ fontSize: 20 }}>Meal stubs, printer and this app</h2>
           <label className="f">Stub colors (comma separated, set by iQOR)<input className="fld" defaultValue={s.stubColors.join(', ')} onBlur={(e) => save({ stubColors: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} /></label>
           <p className="muted small" style={{ margin: 0 }}>Receipts print on 80 mm paper through the browser's print dialog. The cash drawer is cabled to the printer, so it opens when the printer is set to kick the drawer on each print. Direct Bluetooth printing comes in a later build.</p>
           <h2 style={{ fontSize: 20, marginTop: 8 }}>About this app</h2>
@@ -52,22 +88,7 @@ export default function SettingsScreen() {
           {!confirm ? <button className="btn" onClick={() => setConfirm(true)}>Reset prototype data…</button>
             : <div className="row"><button className="btn grow" onClick={() => setConfirm(false)}>Cancel</button><button className="btn grow" style={{ background: 'rgba(220,60,60,.35)' }} onClick={async () => { await resetAll(); await seedIfEmpty(); setConfirm(false); toast({ text: 'Prototype data reset' }); }}>Delete and reload the utak catalog</button></div>}
         </section>
-        <PrincipalsPanel />
-        <ReceiptPanel />
-        <ShiftsPanel />
-        <QrPanel />
-        <WebOrdersPanel />
-        <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <h2 style={{ fontSize: 20 }}>Closing the drawer</h2>
-          <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.blindCount ?? true} onChange={(e) => save({ blindCount: e.target.checked })} />
-            <span><strong>Blind count</strong><div className="muted small">Hide what the drawer should hold until the cash is counted.</div></span></label>
-          <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.secondCount ?? true} onChange={(e) => save({ secondCount: e.target.checked })} />
-            <span><strong>Second person counts too</strong><div className="muted small">Someone else counts with their own PIN, without seeing the first count. If the counts differ, they count again together. Both counts are kept.</div></span></label>
-        </section>
-        <UsersPanel />
-        <AccessPanel />
         <SyncPanel />
-        <TabletHelperPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Look</h2>
           <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -86,7 +107,9 @@ export default function SettingsScreen() {
           </>}
           <p className="muted small" style={{ margin: 0 }}>Aura Glass is based on the open-source Aura Glass desktop theme. The look is saved on this tablet only.</p>
         </section>
+        <TabletHelperPanel />
       </div>
+      )}
     </>
   );
 }
@@ -135,11 +158,16 @@ function UsersPanel() {
   const [name, setName] = useState('');
   const [role, setRole] = useState<Role>('cashier');
   const [pin, setPinV] = useState('');
+  const [photo, setPhoto] = useState<string | undefined>(undefined);
   const [resetFor, setResetFor] = useState<number | null>(null);
+  const takePhoto = async (f: File | undefined, apply: (p: string) => unknown) => {
+    if (!f) return;
+    try { await apply(await squarePhoto(f, 256)); } catch (e) { toast({ text: (e as Error).message, bad: true }); }
+  };
   const [newPin, setNewPin] = useState('');
   const supervisors = users.filter((u) => u.active && u.role === 'supervisor').length;
   const add = async () => {
-    try { await createUser(name, role, pin); toast({ text: `${name.trim()} added as ${ROLE_NAMES[role]}` }); setName(''); setPinV(''); }
+    try { const u = await createUser(name, role, pin); if (photo) await db.users.update(u.id!, { photo }); toast({ text: `${name.trim()} added as ${ROLE_NAMES[role]}` }); setName(''); setPinV(''); setPhoto(undefined); }
     catch (e) { toast({ text: (e as Error).message, bad: true }); }
   };
   return (
@@ -153,15 +181,22 @@ function UsersPanel() {
         </label>
       </div>
       <table>
-        <thead><tr><th>Name</th><th>Role</th><th></th></tr></thead>
+        <thead><tr><th>Photo</th><th>Name</th><th>Group</th><th></th></tr></thead>
         <tbody>
           {users.map((u) => (
             <tr key={u.id} style={{ opacity: u.active ? 1 : 0.5 }}>
+              <td style={{ width: 120 }}>
+                <label className="row" style={{ gap: 8, cursor: u.active ? 'pointer' : 'default' }} title={u.photo ? 'Change photo' : 'Take a photo'}>
+                  <Avatar name={u.name} photo={u.photo} size={48} />
+                  {u.active && <span className="small" style={{ color: 'var(--a2)', fontWeight: 600 }}>{u.photo ? 'Change' : 'Add photo'}</span>}
+                  {u.active && <input type="file" accept="image/*" capture="user" style={{ display: 'none' }} aria-label={`Photo of ${u.name}`} onChange={(e) => takePhoto(e.target.files?.[0], (p) => db.users.update(u.id!, { photo: p }))} />}
+                </label>
+              </td>
               <td><strong>{u.name}</strong>{u.id === me?.id ? <span className="muted small"> · you</span> : null}{!u.active && <span className="muted small"> · removed</span>}</td>
               <td>
                 <select className="fld" style={{ width: 170, height: 40 }} value={u.role} disabled={!u.active || (u.role === 'supervisor' && supervisors <= 1)} aria-label={`Role of ${u.name}`}
                   onChange={(e) => db.users.update(u.id!, { role: e.target.value as Role })}>
-                  {ROLES.map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
+                  {allRoles().map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
                 </select>
               </td>
               <td className="num">
@@ -183,16 +218,20 @@ function UsersPanel() {
         </tbody>
       </table>
       <div className="row" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <label className="f" style={{ cursor: 'pointer' }} title="Take or choose a photo">Photo
+          <span className="row" style={{ gap: 8, height: 48 }}><Avatar name={name || '?'} photo={photo} size={48} /><span className="small" style={{ color: 'var(--a2)', fontWeight: 600 }}>{photo ? 'Change' : 'Take photo'}</span></span>
+          <input type="file" accept="image/*" capture="user" style={{ display: 'none' }} aria-label="Photo of the new person" onChange={(e) => takePhoto(e.target.files?.[0], setPhoto)} />
+        </label>
         <label className="f grow">Name<input className="fld" value={name} onChange={(e) => setName(e.target.value)} /></label>
-        <label className="f">Role
+        <label className="f">Group
           <select className="fld" style={{ width: 170 }} value={role} onChange={(e) => setRole(e.target.value as Role)}>
-            {ROLES.map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
+            {allRoles().map((r) => <option key={r} value={r}>{ROLE_NAMES[r]}</option>)}
           </select>
         </label>
         <label className="f">PIN (6 digits)<input className="fld" style={{ width: 150 }} type="password" inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPinV(e.target.value.replace(/\D/g, '').slice(0, 6))} /></label>
         <button className="btn primary" disabled={!name.trim() || !validPin(pin)} onClick={add}>Add person</button>
       </div>
-      <p className="muted small" style={{ margin: 0 }}>Each person has their own 6-digit PIN. Choose what each role can open in "Who can open what" below. Sales, voids, shifts and stock changes record who did them.</p>
+      <p className="muted small" style={{ margin: 0 }}>Each person has their own 6-digit PIN and a photo, shown on the sign-in and attendance screens so staff tap their own face. Choose what each group can open in "Groups and access" below. Sales, voids, shifts and stock changes record who did them.</p>
     </section>
   );
 }
@@ -206,25 +245,50 @@ const PERM_ROWS: [Perm, string][] = [
   ['stock', 'Stock in, waste and counts'], ['editItems', 'Add items and change prices'], ['team', 'See and fix everyone\'s attendance'],
 ];
 
-/** A supervisor picks which pages and actions each role has. Saved in the synced settings, so every tablet follows. */
+/**
+ * Groups and access (RBAC): the four built-in groups plus any the supervisor adds, and which pages and
+ * actions each one has. Saved in the synced settings, so every tablet follows. The supervisor group always
+ * keeps everything, so nobody can lock the outlet out of Settings.
+ */
 function AccessPanel() {
   const s = useSettings();
   const toast = useToast();
-  const editable = ROLES.filter((r) => r !== 'supervisor');
-  const put = (r: (typeof ROLES)[number], tabs: Tab[], perms: Perm[]) =>
-    db.settings.put({ ...s, access: { ...s.access, [r]: { tabs, perms } } });
-  const togglePage = (r: (typeof ROLES)[number], t: Tab) => {
+  const users = useLiveQuery(() => db.users.toArray(), []) ?? [];
+  const [newName, setNewName] = useState('');
+  const roles = allRoles();
+  const editable = roles.filter((r) => r !== 'supervisor');
+  const put = (r: Role, tabs: Tab[], perms: Perm[]) => db.settings.put({ ...s, access: { ...s.access, [r]: { tabs, perms } } });
+  const togglePage = (r: Role, t: Tab) => {
     const tabs = tabsFor(r);
     const next = tabs.includes(t) ? tabs.filter((x) => x !== t) : [...tabs, t];
-    if (!next.length) return toast({ text: 'Each role needs at least one page.', bad: true });
+    if (!next.length) return toast({ text: 'Each group needs at least one page.', bad: true });
     put(r, PAGE_ROWS.map(([k]) => k).filter((k) => next.includes(k)), permsFor(r));
   };
-  const togglePerm = (r: (typeof ROLES)[number], p: Perm) => {
+  const togglePerm = (r: Role, p: Perm) => {
     const perms = permsFor(r);
     put(r, tabsFor(r), perms.includes(p) ? perms.filter((x) => x !== p) : [...perms, p]);
   };
-  const rename = (r: (typeof ROLES)[number], v: string) => db.settings.put({ ...s, roleNames: { ...s.roleNames, [r]: v } });
-  const reset = () => { db.settings.put({ ...s, access: undefined, roleNames: undefined }); toast({ text: 'Roles are back to the standard setup' }); };
+  const isCustom = (r: Role) => !(ROLES as string[]).includes(r);
+  const rename = (r: Role, v: string) => isCustom(r)
+    ? db.settings.put({ ...s, groups: (s.groups ?? []).map((g) => (g.id === r ? { ...g, name: v } : g)) })
+    : db.settings.put({ ...s, roleNames: { ...s.roleNames, [r]: v } });
+  const members = (r: Role) => users.filter((u) => u.active && u.role === r).length;
+  const addGroup = () => {
+    const n = newName.trim();
+    if (!n) return;
+    if (roles.some((r) => ROLE_NAMES[r].toLowerCase() === n.toLowerCase())) return toast({ text: `There is already a group called ${n}`, bad: true });
+    const id = 'g-' + n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) + '-' + Date.now().toString(36).slice(-4);
+    db.settings.put({ ...s, groups: [...(s.groups ?? []), { id, name: n }], access: { ...s.access, [id]: { tabs: NEW_GROUP_TABS, perms: [] } } });
+    setNewName('');
+    toast({ text: `${n} added. Tick the pages and actions it may use.` });
+  };
+  const removeGroup = (r: Role) => {
+    if (members(r)) return toast({ text: `Move the ${members(r)} people in ${ROLE_NAMES[r]} to another group first.`, bad: true });
+    const { [r]: _gone, ...rest } = s.access ?? {};
+    db.settings.put({ ...s, groups: (s.groups ?? []).filter((g) => g.id !== r), access: rest });
+    toast({ text: `${ROLE_NAMES[r]} removed` });
+  };
+  const reset = () => { db.settings.put({ ...s, access: Object.fromEntries((s.groups ?? []).map((g) => [g.id, s.access?.[g.id] ?? { tabs: NEW_GROUP_TABS, perms: [] }])), roleNames: undefined }); toast({ text: 'Built-in groups are back to the standard setup' }); };
   const box = (on: boolean, disabled: boolean, label: string, onClick?: () => void) => (
     <button role="checkbox" aria-checked={on} aria-label={label} disabled={disabled} onClick={onClick}
       style={{ width: 44, height: 44, borderRadius: 12, fontSize: 22, display: 'grid', placeItems: 'center', margin: '0 auto',
@@ -232,44 +296,50 @@ function AccessPanel() {
       {on ? '✓' : ''}
     </button>
   );
-  const changed = !!(s.access && Object.keys(s.access).length) || !!(s.roleNames && Object.values(s.roleNames).some((v) => v?.trim()));
-  const row = (label: string, has: (r: (typeof ROLES)[number]) => boolean, flip: (r: (typeof ROLES)[number]) => void) => (
+  const changed = ROLES.some((r) => s.access?.[r]) || !!(s.roleNames && Object.values(s.roleNames).some((v) => v?.trim()));
+  const row = (label: string, has: (r: Role) => boolean, flip: (r: Role) => void) => (
     <tr key={label}>
       <td>{label}</td>
-      {ROLES.map((r) => <td key={r} style={{ textAlign: 'center' }}>{box(has(r), r === 'supervisor', `${label} for ${ROLE_NAMES[r]}`, () => flip(r))}</td>)}
+      {roles.map((r) => <td key={r} style={{ textAlign: 'center' }}>{box(has(r), r === 'supervisor', `${label} for ${ROLE_NAMES[r]}`, () => flip(r))}</td>)}
     </tr>
   );
   return (
     <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10, gridColumn: '1 / -1' }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2 style={{ fontSize: 20 }}>Who can open what</h2>
-        <button className="btn ghost" disabled={!changed} onClick={reset}>Back to standard</button>
+        <h2 style={{ fontSize: 20 }}>Groups and access</h2>
+        <button className="btn ghost" disabled={!changed} onClick={reset}>Built-in groups back to standard</button>
       </div>
-      <p className="muted small" style={{ margin: 0 }}>Tap a box to give or take away a page or an action. You can also rename a role. The supervisor always has everything, and only the supervisor opens Settings. Changes reach every tablet at the next sync.</p>
+      <p className="muted small" style={{ margin: 0 }}>Add a group for any job (for example Rider, Barista or Trainee), name it, and tick what it may open and do. Rename any group by typing in its header. The supervisor always has everything. Changes reach every tablet at the next sync.</p>
+      <div className="row" style={{ alignItems: 'flex-end' }}>
+        <label className="f grow">New group<input className="fld" placeholder="For example Rider" value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addGroup(); }} /></label>
+        <button className="btn primary" disabled={!newName.trim()} onClick={addGroup}>+ Add group</button>
+      </div>
       <div className="scroll">
         <table>
           <thead>
             <tr>
               <th></th>
-              {ROLES.map((r) => (
-                <th key={r} style={{ textAlign: 'center', minWidth: 140 }}>
+              {roles.map((r) => (
+                <th key={r} style={{ textAlign: 'center', minWidth: 140, verticalAlign: 'top' }}>
                   {r === 'supervisor' ? ROLE_NAMES[r] : (
-                    <input className="fld" style={{ height: 40, textAlign: 'center' }} aria-label={`Name of the ${DEFAULT_ROLE_NAMES[r]} role`}
-                      placeholder={DEFAULT_ROLE_NAMES[r]} value={s.roleNames?.[r] ?? ''} onChange={(e) => rename(r, e.target.value)} />
+                    <input className="fld" style={{ height: 40, textAlign: 'center' }} aria-label={`Name of the ${ROLE_NAMES[r]} group`}
+                      placeholder={isCustom(r) ? 'Group name' : DEFAULT_ROLE_NAMES[r as keyof typeof DEFAULT_ROLE_NAMES]} value={isCustom(r) ? ROLE_NAMES[r] : s.roleNames?.[r] ?? ''} onChange={(e) => rename(r, e.target.value)} />
                   )}
+                  <div className="muted small" style={{ marginTop: 4, fontWeight: 500 }}>{members(r)} {members(r) === 1 ? 'person' : 'people'}</div>
+                  {isCustom(r) && <button className="btn ghost" style={{ height: 32, fontSize: 12, marginTop: 4 }} onClick={() => removeGroup(r)}>Remove group</button>}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            <tr><td colSpan={ROLES.length + 1} className="muted small" style={{ paddingTop: 10 }}>Pages</td></tr>
+            <tr><td colSpan={roles.length + 1} className="muted small" style={{ paddingTop: 10 }}>Pages</td></tr>
             {PAGE_ROWS.map(([t, label]) => row(label, (r) => tabsFor(r).includes(t), (r) => togglePage(r, t)))}
-            <tr><td colSpan={ROLES.length + 1} className="muted small" style={{ paddingTop: 10 }}>Actions</td></tr>
+            <tr><td colSpan={roles.length + 1} className="muted small" style={{ paddingTop: 10 }}>Actions</td></tr>
             {PERM_ROWS.map(([p, label]) => row(label, (r) => permsFor(r).includes(p), (r) => togglePerm(r, p)))}
           </tbody>
         </table>
       </div>
-      {editable.some((r) => permsFor(r).includes('sell') && !tabsFor(r).includes('register')) && <p className="small" style={{ margin: 0 }}>Note: a role with "Ring up sales" also needs the Register page.</p>}
+      {editable.some((r) => permsFor(r).includes('sell') && !tabsFor(r).includes('register')) && <p className="small" style={{ margin: 0 }}>Note: a group with "Ring up sales" also needs the Register page.</p>}
     </section>
   );
 }

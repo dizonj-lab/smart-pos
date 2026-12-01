@@ -112,13 +112,16 @@ export interface DayMenu extends Synced {
   carried: Record<number, number>; // itemId -> portions carried from the day before
 }
 
-export type Role = 'supervisor' | 'cashier' | 'kitchen' | 'auditor';
+/** The four built-in groups, plus any a supervisor adds in Settings (their id is stored as the role). */
+export type BuiltinRole = 'supervisor' | 'cashier' | 'kitchen' | 'auditor';
+export type Role = BuiltinRole | (string & {});
 export interface User extends Synced {
   id?: number;
   name: string;
   role: Role;
   pinHash: string; // SHA-256 of uid + PIN, never the PIN itself
   active: boolean;
+  photo?: string; // small JPEG data URL taken at registration, shown on sign-in and attendance
 }
 
 /** One time-in to time-out for one person. */
@@ -149,6 +152,7 @@ export interface Settings extends Synced {
   /** Pages and actions per role, set by a supervisor. Missing roles use the defaults in auth.ts. */
   access?: Partial<Record<Role, { tabs: Tab[]; perms: Perm[] }>>;
   roleNames?: Partial<Record<Role, string>>;
+  groups?: { id: string; name: string }[]; // user groups a supervisor added; their pages and actions are in `access`
   shifts?: ShiftTemplate[]; // named shifts with start and end times (default: PM shift 7 PM to 6 AM, Day shift 4 AM to 12 PM)
   dayStartsWith?: string; // id of the shift that starts the business day
   receipt?: Partial<import('./receipt').ReceiptConfig>; // receipt header, footer and what shows on it
