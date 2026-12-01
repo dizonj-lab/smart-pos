@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { checkPin, createUser, lockedFor, PIN_LENGTH, ROLE_NAMES, setPin as savePin } from '../auth';
 import { db, type User } from '../db';
 import { getSyncStatus, syncNow } from '../sync';
-import { useToast } from '../ui';
+import { Avatar, useToast } from '../ui';
 
 /** Number pad for a PIN. Big keys for fingers at the counter. */
 /** The 6th digit enters the PIN by itself. OK is still there for an older 4 or 5 digit PIN. */
@@ -108,8 +108,9 @@ export default function Lock({ onSignIn, onAttendance }: { onSignIn: (u: User) =
           <div className="scroll" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8, maxHeight: 360 }}>
             {users.map((u) => (
               <button key={u.id} className="card" aria-pressed={who?.id === u.id} onClick={() => { setWho(u); setPin(''); }}
-                style={{ minHeight: 72 }}>
-                <strong>{u.name}</strong><span className="muted small">{ROLE_NAMES[u.role]}</span>
+                style={{ minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Avatar name={u.name} photo={u.photo} size={48} />
+                <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}><strong>{u.name}</strong><span className="muted small">{ROLE_NAMES[u.role]}</span></span>
               </button>
             ))}
           </div>

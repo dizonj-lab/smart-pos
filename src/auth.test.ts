@@ -127,3 +127,20 @@ describe('works without HTTPS', () => {
     expect(await checkPin(u, '123434')).toBe(false); // even the right PIN waits
   });
 });
+
+describe('user groups (RBAC)', () => {
+  it('custom groups get only what the supervisor ticks; removed groups fall back to Attendance only', async () => {
+    const { allRoles, tabsFor, permsFor, roleName, can } = await import('./auth');
+    setAccess({ groups: [{ id: 'g-rider', name: 'Rider' }], access: { 'g-rider': { tabs: ['attendance', 'sales'], perms: ['sell'] } } });
+    expect(allRoles()).toEqual(['supervisor', 'cashier', 'kitchen', 'auditor', 'g-rider']);
+    expect(roleName('g-rider')).toBe('Rider');
+    expect(tabsFor('g-rider')).toEqual(['attendance', 'sales']);
+    expect(can({ role: 'g-rider' } as any, 'sell')).toBe(true);
+    expect(can({ role: 'g-rider' } as any, 'void')).toBe(false);
+    setAccess({});
+    expect(tabsFor('g-rider')).toEqual(['attendance']);
+    expect(permsFor('g-rider')).toEqual([]);
+    expect(roleName('g-rider')).toBe('Removed group');
+    expect(tabsFor('supervisor')).toContain('settings');
+  });
+});

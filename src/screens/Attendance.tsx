@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { can, checkPin, lockedFor } from '../auth';
 import { fixTime, hoursText, isForgotten, minutes, openRecord, punch, records, toCsv, weekStart, type Punch } from '../attendance';
 import { db, type Attendance, type User } from '../db';
-import { useToast, useUser } from '../ui';
+import { Avatar, useToast, useUser } from '../ui';
 import { PinPad } from './Lock';
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
@@ -100,9 +100,12 @@ export function AttendanceKiosk({ onExit }: { onExit?: () => void }) {
             <div style={{ fontSize: 24 }}>1. Tap your name</div>
             <div className="scroll" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12, alignContent: 'start' }}>
               {users.map((u) => (
-                <button key={u.id} className="card" onClick={() => setWho(u)} style={{ minHeight: 100, justifyContent: 'center', fontSize: 26, fontWeight: 700 }}>
-                  {u.name}
-                  <span style={{ fontSize: 16, fontWeight: 600, color: working.has(u.uid!) ? 'var(--ok)' : 'var(--mut)' }}>{working.has(u.uid!) ? '● Working now' : '○ Not timed in'}</span>
+                <button key={u.id} className="card" onClick={() => setWho(u)} style={{ minHeight: 100, flexDirection: 'row', alignItems: 'center', gap: 14, fontSize: 26, fontWeight: 700 }}>
+                  <Avatar name={u.name} photo={u.photo} size={72} />
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+                    {u.name}
+                    <span style={{ fontSize: 16, fontWeight: 600, color: working.has(u.uid!) ? 'var(--ok)' : 'var(--mut)' }}>{working.has(u.uid!) ? '● Working now' : '○ Not timed in'}</span>
+                  </span>
                 </button>
               ))}
               {!users.length && <p className="muted" style={BIG}>No staff yet. A supervisor adds staff in Settings.</p>}
