@@ -13,7 +13,7 @@ const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const best: Record<Exclude<Preset, 'custom'>, Group> = { tonight: 'hour', yesterday: 'hour', '7d': 'day', '8w': 'week', '6m': 'month' };
 
 /** Sales monitor: how much sold, when, and which dishes, for any range of business days. */
-export default function Monitor() {
+export default function Monitor({ embedded = false }: { embedded?: boolean }) {
   const [night, setNight] = useState('');
   const [p, setP] = useState<Preset>('tonight');
   const [group, setGroup] = useState<Group>('hour');
@@ -32,9 +32,9 @@ export default function Monitor() {
 
   return (
     <>
-      <div className="head">
+      {!embedded && <div className="head">
         <div className="grow"><div className="muted small">{m ? `Business day opens ${hourLabel(m.hours[0])}, closes ${hourLabel(m.hours[1])}` : 'Sales'}</div><h1 style={{ fontSize: 28 }}>Sales monitor</h1></div>
-      </div>
+      </div>}
 
       <section className="glass" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }} aria-label="Filters">
         <div className="row" style={{ flexWrap: 'wrap', gap: 8 }} role="group" aria-label="Range">
@@ -74,14 +74,14 @@ export default function Monitor() {
                   {GROUPS.map(([k, l]) => <button key={k} className={'btn' + (group === k ? ' primary' : '')} aria-pressed={group === k} style={{ height: 40 }} onClick={() => setGroup(k)}>{l}</button>)}
                 </div>
               </div>
-              {group === 'hour' && <div className="muted small"><Sw c="var(--a)" /> this period &nbsp; <Sw c="rgba(148,163,184,.45)" /> the {single ? 'night' : 'period'} before</div>}
+              {group === 'hour' && <div className="muted small"><Sw c="var(--a)" /> this period &nbsp; <Sw c="#F7C886" /> the {single ? 'night' : 'period'} before</div>}
               <div style={{ flex: 1, minHeight: 180, display: 'flex', alignItems: 'flex-end', gap: 6, overflowX: 'auto' }} role="img" aria-label="Sales bars">
                 {m.bars.map((b) => (
                   <div key={b.key} style={{ flex: 1, minWidth: 34, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: 4 }} title={`${b.label}: ${peso(b.value)}${b.prev !== undefined ? ` (before: ${peso(b.prev)})` : ''}`}>
                     <span className="small" style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{b.value ? short(b.value) : ''}</span>
                     <div style={{ width: '100%', flex: 1, display: 'flex', alignItems: 'flex-end', gap: 2 }}>
-                      <div style={{ flex: 1, height: `${Math.max(b.value ? 2 : 0, (b.value / max) * 100)}%`, background: 'var(--a)', borderRadius: '6px 6px 0 0' }} />
-                      {b.prev !== undefined && <div style={{ flex: 0.6, height: `${(b.prev / max) * 100}%`, background: 'rgba(148,163,184,.45)', borderRadius: '6px 6px 0 0' }} />}
+                      <div style={{ flex: 1, height: `${Math.max(b.value ? 2 : 0, (b.value / max) * 100)}%`, background: 'linear-gradient(180deg, var(--a2), color-mix(in srgb, var(--a) 45%, transparent))', boxShadow: 'inset 0 1px 0 rgba(255,255,255,.35)', borderRadius: '8px 8px 0 0' }} />
+                      {b.prev !== undefined && <div style={{ flex: 0.6, height: `${(b.prev / max) * 100}%`, background: 'linear-gradient(180deg, rgba(247,200,134,.55), rgba(247,200,134,.12))', borderRadius: '8px 8px 0 0' }} />}
                     </div>
                     <span className="muted small" style={{ whiteSpace: 'nowrap' }}>{b.label}</span>
                   </div>
