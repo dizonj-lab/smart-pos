@@ -5,6 +5,47 @@ import { db, recordWaste, setCount, stockIn, type Item, type StockMove } from '.
 import { peso } from '../money';
 import { toCentavos, useItems, useStock, useToast, useUser } from '../ui';
 import { can } from '../auth';
+import { OPTION_NAMES, splitOption, withOption, type DishOption } from '../options';
+import { applyUtakInventory } from '../inventoryImport';
+
+type OptFilter = 'all' | DishOption | 'none';
+/** A dish sold two ways shows its option (Ala Carte or Combo) as a chip; the filter shows one kind at a time. */
+function OptionFilter({ value, onChange }: { value: OptFilter; onChange: (v: OptFilter) => void }) {
+  return (
+    <div className="row" role="group" aria-label="Ala Carte or Combo" style={{ gap: 6, flexWrap: 'wrap', margin: '8px 0' }}>
+      {([['all', 'All'], ['Ala Carte', 'Ala Carte'], ['Combo', 'Combo'], ['none', 'Others']] as [OptFilter, string][]).map(([k, l]) => (
+        <button key={k} className={'pill' + (value === k ? ' on' : '')} aria-pressed={value === k} onClick={() => onChange(k)} style={{ height: 36 }}>{l}</button>
+      ))}
+    </div>
+  );
+}
+const optOk = (f: OptFilter, name: string) => { const o = splitOption(name).option; return f === 'all' || (f === 'none' ? !o : o === f); };
+function OptionChip({ name }: { name: string }) {
+  const o = splitOption(name).option;
+  return o ? <span className={'chip' + (o === 'Combo' ? ' ok' : '')} style={{ marginLeft: 6 }}>{o}</span> : null;
+}
+/** Name without the option, so the chip says it instead. */
+const baseName = (name: string) => splitOption(name).base;
+
+/** Load a utak Items export (CSV) into stock: prices update, new items are added, negative counts become 0. */
+function UtakImport() {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  return (
+    <label className="btn" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer', opacity: busy ? 0.6 : 1 }} title="Choose the Items CSV exported from utak.io">
+      {busy ? 'Loading…' : 'Load utak inventory (CSV)'}
+      <input type="file" accept=".csv,text/csv" style={{ display: 'none' }} disabled={busy} onChange={async (e) => {
+        const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+        setBusy(true);
+        try {
+          const r = await applyUtakInventory(await f.text());
+          toast({ text: `utak inventory loaded: ${r.counted} counted, ${r.zeroed} set to 0 (negative or blank in utak), ${r.added} new item${r.added === 1 ? '' : 's'}, ${r.updated} price update${r.updated === 1 ? '' : 's'}` });
+        } catch (err) { toast({ text: (err as Error).message, bad: true }); }
+        setBusy(false);
+      }} />
+    </label>
+  );
+}
 
 type View = 'stock' | 'items';
 
@@ -32,7 +73,8 @@ export default function Inventory() {
 
 function Stock({ readOnly }: { readOnly: boolean }) {
   const [q, setQ] = useState('');
-  const items = useItems().filter((i) => i.trackStock && i.active && (i.name + ' ' + i.category).toLowerCase().includes(q.toLowerCase()));
+  const [opt, setOpt] = useState<OptFilter>('all');
+  const items = useItems().filter((i) => i.trackStock && i.active && optOk(opt, i.name) && (i.name + ' ' + i.category).toLowerCase().includes(q.toLowerCase()));
   const stock = useStock();
   const toast = useToast();
   const [sel, setSel] = useState<number | null>(null);
@@ -61,7 +103,11 @@ function Stock({ readOnly }: { readOnly: boolean }) {
   return (
     <div className="row" style={{ alignItems: 'stretch', gap: 14, flex: 1, minHeight: 0 }}>
       <section className="glass grow scroll" style={{ padding: 12 }}>
-        <input className="fld" placeholder="Search items or category" aria-label="Search stock" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="row" style={{ gap: 8 }}>
+          <input className="fld grow" placeholder="Search items or category" aria-label="Search stock" value={q} onChange={(e) => setQ(e.target.value)} />
+          {!readOnly && <UtakImport />}
+        </div>
+        <OptionFilter value={opt} onChange={setOpt} />
         <table>
           <thead><tr><th>Item</th><th>Unit</th><th className="num">On hand</th><th>Status</th></tr></thead>
           <tbody>
@@ -70,7 +116,7 @@ function Stock({ readOnly }: { readOnly: boolean }) {
               const on = item?.id === i.id;
               return (
                 <tr key={i.id} className={on ? 'sel' : undefined} aria-selected={on} onClick={() => setSel(i.id!)} style={{ cursor: 'pointer' }}>
-                  <td><button style={{ background: 'none', fontWeight: 600, padding: 0 }} onClick={() => setSel(i.id!)}>{i.name}</button><div className="muted small">{i.category}{i.warm ? ' · warm meal' : ''}</div></td>
+                  <td><button style={{ background: 'none', fontWeight: 600, padding: 0 }} onClick={() => setSel(i.id!)} aria-label={i.name}>{baseName(i.name)}</button><OptionChip name={i.name} /><div className="muted small">{i.category}{i.warm ? ' · warm meal' : ''}</div></td>
                   <td className="muted">{i.unit}</td>
                   <td className="num" style={{ fontWeight: 600, fontSize: 16 }}>{n}</td>
                   <td>{n <= 0 ? <span className="chip bad">Out · sales blocked</span> : n <= 3 ? <span className="chip warn">Low</span> : <span className="chip ok">OK</span>}</td>
@@ -115,7 +161,8 @@ function Stock({ readOnly }: { readOnly: boolean }) {
 const BLANK: Item = { name: '', category: 'Rice meals', price: 0, cost: 0, unit: 'plate', warm: true, trackStock: true, active: true };
 
 function Items() {
-  const items = useItems();
+  const [opt, setOpt] = useState<OptFilter>('all');
+  const items = useItems().filter((i) => optOk(opt, i.name));
   const toast = useToast();
   const [edit, setEdit] = useState<Item>(BLANK);
   const [price, setPrice] = useState('');
@@ -127,12 +174,12 @@ function Items() {
   const fresh = () => { setEdit(BLANK); setPrice(''); setCost(''); setHalf(''); };
   const save = async () => {
     const p = toCentavos(price), c = toCentavos(cost || '0');
-    if (!edit.name.trim()) return toast({ text: 'Give the item a name', bad: true });
+    if (!baseName(edit.name).trim()) return toast({ text: 'Give the item a name', bad: true });
     if (isNaN(p) || p <= 0) return toast({ text: 'Enter a price like 85 or 85.50', bad: true });
     if (isNaN(c)) return toast({ text: 'Enter a cost like 39 or 39.50', bad: true });
     const h = half.trim() ? toCentavos(half) : undefined;
     if (h !== undefined && (isNaN(h) || h <= 0 || h >= p)) return toast({ text: 'The half price must be more than zero and less than the full price', bad: true });
-    const rec: Item = { ...edit, name: edit.name.trim(), category: edit.category.trim() || 'Other', price: p, cost: c, halfPrice: h };
+    const rec: Item = { ...edit, name: withOption(baseName(edit.name).trim().replace(/\s+/g, ' '), splitOption(edit.name).option), category: edit.category.trim() || 'Other', price: p, cost: c, halfPrice: h };
     const id = await db.items.put(rec);
     toast({ text: `${rec.name} saved${edit.id ? '' : '. Set its starting count in Stock on hand.'}` });
     pick({ ...rec, id });
@@ -147,6 +194,7 @@ function Items() {
   return (
     <div className="row" style={{ alignItems: 'stretch', gap: 14, flex: 1, minHeight: 0 }}>
       <section className="glass grow scroll" style={{ padding: 12 }}>
+        <OptionFilter value={opt} onChange={setOpt} />
         <table>
           <thead><tr><th>Item</th><th className="num">Price</th><th className="num">Cost</th><th className="num">Margin</th><th>Stock</th></tr></thead>
           <tbody>
@@ -154,7 +202,7 @@ function Items() {
               const m = i.price ? Math.round((1 - i.cost / i.price) * 100) : 0;
               return (
                 <tr key={i.id} onClick={() => pick(i)} style={{ cursor: 'pointer', opacity: i.active ? 1 : .5 }}>
-                  <td><button style={{ background: 'none', fontWeight: 600, padding: 0 }} onClick={() => pick(i)}>{i.name}</button><div className="muted small">{i.category} · {i.unit}{servingText(i) ? ` · ${servingText(i)}` : ''}{i.active ? '' : ' · hidden'}</div></td>
+                  <td><button style={{ background: 'none', fontWeight: 600, padding: 0 }} onClick={() => pick(i)} aria-label={i.name}>{baseName(i.name)}</button><OptionChip name={i.name} /><div className="muted small">{i.category} · {i.unit}{servingText(i) ? ` · ${servingText(i)}` : ''}{i.active ? '' : ' · hidden'}</div></td>
                   <td className="num">{peso(i.price)}{i.halfPrice ? <div className="muted small">half {peso(i.halfPrice)}</div> : null}</td>
                   <td className="num muted">{i.cost ? peso(i.cost) : <span className="chip warn">No cost</span>}</td>
                   <td className="num" style={{ color: m < 30 ? 'var(--bad)' : undefined, fontWeight: 600 }}>{m}%</td>
@@ -170,7 +218,15 @@ function Items() {
           <h2 style={{ fontSize: 22 }}>{edit.id ? 'Edit item' : 'New item'}</h2>
           {edit.id && <button className="btn ghost" style={{ height: 40 }} onClick={fresh}>+ New</button>}
         </div>
-        <label className="f">Name<input className="fld" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></label>
+        <label className="f">Name<input className="fld" value={baseName(edit.name)} onChange={(e) => setEdit({ ...edit, name: withOption(e.target.value, splitOption(edit.name).option) })} /></label>
+        <div className="f"><span>Sold as</span>
+          <div className="row" role="group" aria-label="Sold as" style={{ gap: 6 }}>
+            {([null, ...OPTION_NAMES] as (DishOption | null)[]).map((o) => (
+              <button key={o ?? 'one'} className={'pill grow' + (splitOption(edit.name).option === o ? ' on' : '')} aria-pressed={splitOption(edit.name).option === o} onClick={() => setEdit({ ...edit, name: withOption(edit.name, o), unit: o === 'Combo' ? 'combo' : o === 'Ala Carte' ? 'ala carte' : edit.unit })}>{o ?? 'One way'}</button>
+            ))}
+          </div>
+          <span className="muted small">A dish sold both ways is two items with the same name, one Ala Carte and one Combo. The register shows them on one card.</span>
+        </div>
         <label className="f">Category<input className="fld" list="cats" value={edit.category} onChange={(e) => setEdit({ ...edit, category: e.target.value })} /></label>
         <datalist id="cats">{cats.map((c) => <option key={c} value={c} />)}</datalist>
         <div className="row">

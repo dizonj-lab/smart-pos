@@ -65,7 +65,6 @@ const BLOCK: Record<Team, { start: string; end: string; shift?: string }> = {
 
 const DISHES = ['Beef Kaldereta', 'Bicol Express', 'Chicken Adobo', 'Menudo', 'Fried Chicken', 'Pinakbet', 'Beef Tapa', 'Chicken Afritada',
   'Lechon Kawali', 'Chicken Curry', 'Grilled Liempo', 'Chopsuey', 'Tinolang Manok', 'Ginataang Kalabasa'];
-const DRINKS = /^(Bottled Water|Coke Mismo|C2 Lemon|Minute Maid Mismo|Pocari)/;
 
 /** Orders per hour through the night: busy from 10 PM to 2 AM, a second wave at the 6 AM shift change. */
 const ORDERS_PER_HOUR: Record<number, number> = { 19: 4, 20: 7, 21: 10, 22: 15, 23: 17, 0: 17, 1: 15, 2: 12, 3: 9, 4: 7, 5: 10, 6: 12, 7: 9, 8: 5, 9: 3, 10: 3, 11: 2 };
@@ -163,12 +162,15 @@ export async function loadDemo(now = Date.now()) {
   await db.attendance.bulkAdd(att);
   await db.fixes.bulkAdd(fixes);
 
-  // 6. Menu items: dish combos with a serving size, drinks, rice.
+  // 6. Menu items: each dish as Combo and Ala Carte with a serving size, every drink from the utak list, rice.
   const items = await db.items.toArray();
   const byName = new Map(items.map((it) => [it.name.trim(), it]));
   const dishes = DISHES.map((n) => byName.get(`${n} · Combo`)).filter((x): x is Item => !!x);
-  for (const it of dishes) { it.servingSize = SERVING_G; it.servingUnit = 'g'; await db.items.update(it.id!, { servingSize: SERVING_G, servingUnit: 'g' }); }
-  const drinks = items.filter((it) => it.trackStock && DRINKS.test(it.name)).slice(0, 5);
+  const alaOf = new Map<number, Item>();
+  for (const c of dishes) { const a = byName.get(c.name.replace(' · Combo', ' · Ala Carte')); if (a) alaOf.set(c.id!, a); }
+  const comboOfAla = new Map([...alaOf].map(([cid, a]) => [a.id!, dishes.find((x) => x.id === cid)!]));
+  for (const it of [...dishes, ...alaOf.values()]) { it.servingSize = SERVING_G; it.servingUnit = 'g'; await db.items.update(it.id!, { servingSize: SERVING_G, servingUnit: 'g' }); }
+  const drinks = items.filter((it) => it.trackStock && it.category === 'Beverage');
   const rice = items.find((it) => it.category === 'Rice' && /plain|extra|rice/i.test(it.name)) ?? items.find((it) => it.category === 'Rice');
 
   // 7. Night after night: deliveries, sales, drawers, leftovers.
@@ -190,8 +192,9 @@ export async function loadDemo(now = Date.now()) {
     if (open - 2 * 3600_000 > now) break;
     // Tonight's menu: 8 dishes, two change each night, plus whatever was carried over.
     const tonight = Array.from({ length: 8 }, (_, k) => dishes[(n * 2 + k) % dishes.length]);
-    for (const id of Object.keys(carried).map(Number)) if (!tonight.some((x) => x.id === id)) { const it = dishes.find((x) => x.id === id); if (it) tonight.push(it); }
-    await db.menus.put({ day: d, itemIds: [...tonight.map((x) => x.id!), ...drinks.map((x) => x.id!), ...(rice ? [rice.id!] : [])], carried, chefUids: users.filter((u) => u.p.team === 'chefA').map((u) => u.uid!) });
+    for (const id of Object.keys(carried).map(Number)) { const it = dishes.find((x) => x.id === id) ?? comboOfAla.get(id); if (it && !tonight.some((x) => x.id === it.id)) tonight.push(it); }
+    const tonightAla = tonight.map((c) => alaOf.get(c.id!)).filter((x): x is Item => !!x);
+    await db.menus.put({ day: d, itemIds: [...tonight.map((x) => x.id!), ...tonightAla.map((x) => x.id!), ...drinks.map((x) => x.id!), ...(rice ? [rice.id!] : [])], carried, chefUids: users.filter((u) => u.p.team === 'chefA').map((u) => u.uid!) });
     // Drinks: a case each at the start, topped up every Monday.
     if (n === 0 || new Date(open).getDay() === 1) for (const it of drinks) add({ uid: `demo:in:${d}:${it.id}`, itemId: it.id!, type: n === 0 ? 'count' : 'in', qty: 24, at: open - 30 * MIN, day: d, note: n === 0 ? 'Starting count' : 'Stock in', by: sup('pm') });
 
@@ -201,8 +204,10 @@ export async function loadDemo(now = Date.now()) {
     for (const [hhmm, lo, hi, team] of runs) {
       const at0 = t(hhmm) + between(-10, 15) * MIN;
       events.push({ at: at0, f: () => {
-        for (const it of tonight.slice(0, 8)) {
-          const portions = between(lo, hi);
+        const sent = tonight.slice(0, 8);
+        for (const it of [...sent, ...sent.map((c) => alaOf.get(c.id!)).filter((x): x is Item => !!x)]) {
+          const ala = comboOfAla.has(it.id!);
+          const portions = ala ? Math.max(1, Math.round(between(lo, hi) / 3)) : between(lo, hi);
           const small = R() < 0.04; // now and then the kitchen portions too small, and the weight check flags it
           const grams = Math.round(portions * SERVING_G * (small ? 0.82 : 0.97 + R() * 0.07));
           add({ uid: `demo:del:${d}:${hhmm}:${it.id}`, itemId: it.id!, type: 'in', qty: portions, at: at0, day: d, by: pick(cashiers('pm')),
@@ -239,7 +244,10 @@ export async function loadDemo(now = Date.now()) {
       if (!avail.length) return;
       const nDish = R() < 0.12 ? 2 : 1;
       for (let k = 0; k < nDish; k++) {
-        const it = pick(avail);
+        const c = pick(avail);
+        const a = alaOf.get(c.id!);
+        // About a third of customers take the dish ala carte (no rice and drink).
+        const it = a && R() < 0.33 && (stock.get(a.id!) ?? 0) >= 1 ? a : c;
         if ((stock.get(it.id!) ?? 0) < 1 + lines.filter((l) => l.itemId === it.id).length) continue;
         const same = lines.find((l) => l.itemId === it.id);
         if (same) same.qty++; else lines.push({ itemId: it.id!, name: it.name, price: it.price, qty: 1 });
@@ -290,7 +298,7 @@ export async function loadDemo(now = Date.now()) {
     carried = {};
     const lt = t('12:00') + between(0, 15) * MIN;
     if (lt <= now) {
-      for (const it of tonight) {
+      for (const it of [...tonight, ...tonightAla]) {
         const left = stock.get(it.id!) ?? 0;
         if (left <= 0) continue;
         const counted = R() < 0.1 ? Math.max(0, left - 1) : left; // one portion unaccounted for, now and then: the Loss check shows it
