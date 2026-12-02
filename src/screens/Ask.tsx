@@ -4,7 +4,7 @@ import { aiReady, askAi, buildDataPack, QUICK, quickAnswer, type QuickId } from 
 type Turn = { q: string; a?: string; err?: string; local?: boolean };
 
 /** Ask about sales and cooking. Common questions are worked out on the tablet; the rest go to the AI helper. */
-export default function Ask() {
+export default function Ask({ embedded = false }: { embedded?: boolean }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
@@ -30,7 +30,7 @@ export default function Ask() {
 
   return (
     <>
-      <div className="head"><div className="grow"><div className="muted small">Answers from your own sales</div><h1 style={{ fontSize: 28 }}>Ask</h1></div></div>
+      {!embedded && <div className="head"><div className="grow"><div className="muted small">Answers from your own sales</div><h1 style={{ fontSize: 28 }}>Ask</h1></div></div>}
       <section className="glass" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
           {QUICK.map((x) => <button key={x.id} className="btn" onClick={() => quick(x.id, x.q)}>{x.q}</button>)}

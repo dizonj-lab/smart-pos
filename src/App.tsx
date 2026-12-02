@@ -64,7 +64,8 @@ export default function App() {
   }, [userId, lockMinutes]);
 
   // Help is there for everyone, whatever pages their role has.
-  const tabs = user ? TABS.filter((t) => t.id === 'help' || tabsFor(user.role).includes(t.id)) : [];
+  // Ask is not a page in the left panel any more: it floats at the lower right on every page (see AskFloat).
+  const tabs = user ? TABS.filter((t) => t.id !== 'ask' && (t.id === 'help' || tabsFor(user.role).includes(t.id))) : [];
   // If a supervisor takes a page away from this role while it is open, move to one they still have.
   useEffect(() => { if (user && tabs.length && !tabs.some((t) => t.id === tab)) setTab(tabs[0].id); }, [user, tabs.map((t) => t.id).join(), tab]);
   if (kiosk) {
@@ -111,7 +112,6 @@ export default function App() {
           {tab === 'register' && <Register go={setTab} />}
           {tab === 'kitchen' && <Kitchen />}
           {tab === 'monitor' && <Dashboard />}
-          {tab === 'ask' && <Ask />}
           {tab === 'menu' && <Menu />}
           {tab === 'shift' && <Shift />}
           {tab === 'inventory' && <Inventory />}
@@ -123,9 +123,34 @@ export default function App() {
           {tab === 'help' && <Help />}
         </div>
       </div>
+      {tabsFor(user.role).includes('ask') && <AskFloat />}
       <UpdateBanner idle={false} />
       {toast && <Toast msg={toast} />}
     </UserContext.Provider>
     </ToastContext.Provider>
+  );
+}
+
+/** The Ask helper as a round button at the lower right of every page; it opens a small panel over the page. */
+function AskFloat() {
+  const [open, setOpen] = useState(false);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); }; window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
+  return (
+    <>
+      {open && (
+        <div className="glass ask-panel" role="dialog" aria-label="Ask">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <div><div className="muted small">Answers from your own sales</div><h2 style={{ fontSize: 22 }}>Ask</h2></div>
+            <button className="btn ghost" aria-label="Close Ask" onClick={() => setOpen(false)}>✕</button>
+          </div>
+          <Ask embedded />
+        </div>
+      )}
+      <button className="ask-fab" aria-label={open ? 'Close Ask' : 'Ask about sales'} aria-expanded={open} onClick={() => setOpen(!open)}>
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {open ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8zM5 15l.6 1.4L7 17l-1.4.6L5 19l-.6-1.4L3 17l1.4-.6z" />}
+        </svg>
+      </button>
+    </>
   );
 }

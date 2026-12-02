@@ -19,7 +19,7 @@ import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } fr
 import { loadSlm, removeSlm, SLM_SIZE } from '../slm';
 import { useSlm } from './Help';
 import { AttendanceRulesPanel } from './AttendanceSettings';
-import { ACCENTS, applyTheme, loadTheme, type Look } from '../theme';
+import { ACCENTS, applyTheme, FONTS, loadTheme, TEXT_SIZES, WEIGHTS, type Look } from '../theme';
 
 type SettingsTab = 'outlet' | 'staff' | 'principals' | 'device';
 const SETTINGS_TABS: [SettingsTab, string][] = [['outlet', 'Outlet, shifts and checkout'], ['staff', 'Staff and access'], ['principals', 'Principals'], ['device', 'Sync, look and this app']];
@@ -108,7 +108,25 @@ export default function SettingsScreen() {
               ))}
             </div>
           </>}
-          <p className="muted small" style={{ margin: 0 }}>Aura Glass is based on the open-source Aura Glass desktop theme. The look is saved on this tablet only.</p>
+          <span className="muted small">Text size</span>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {TEXT_SIZES.map(([k, l]) => <button key={k} className={'pill' + (theme.text === k ? ' on' : '')} aria-pressed={theme.text === k} onClick={() => setLook({ text: k })}>{l}</button>)}
+          </div>
+          <span className="muted small">Text weight</span>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {WEIGHTS.map(([k, l]) => <button key={k} className={'pill' + (theme.weight === k ? ' on' : '')} aria-pressed={theme.weight === k} onClick={() => setLook({ weight: k })} style={{ fontWeight: k === 'light' ? 400 : k === 'bold' ? 800 : 600 }}>{l}</button>)}
+          </div>
+          <span className="muted small">Font</span>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {FONTS.map(([k, l]) => <button key={k} className={'pill' + (theme.font === k ? ' on' : '')} aria-pressed={theme.font === k} onClick={() => setLook({ font: k })}>{l}</button>)}
+            <button className={'pill' + (theme.serif ? ' on' : '')} aria-pressed={theme.serif} onClick={() => setLook({ serif: !theme.serif })}>Fancy page titles</button>
+          </div>
+          <span className="muted small">Animation</span>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <button className={'pill' + (theme.motion ? ' on' : '')} aria-pressed={theme.motion} onClick={() => setLook({ motion: true })}>Animate taps</button>
+            <button className={'pill' + (!theme.motion ? ' on' : '')} aria-pressed={!theme.motion} onClick={() => setLook({ motion: false })}>No animation</button>
+          </div>
+          <p className="muted small" style={{ margin: 0 }}>Aura Glass is based on the open-source Aura Glass desktop theme. The look and text settings are saved on this tablet only, so each person's tablet can differ.</p>
         </section>
         <TabletHelperPanel />
       </div>

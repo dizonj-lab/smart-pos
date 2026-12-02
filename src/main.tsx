@@ -7,6 +7,23 @@ import './styles.css';
 import { applyTheme, loadTheme } from './theme';
 
 applyTheme(loadTheme());
+
+// Tap animation: a ripple from the finger and a small springy pop on buttons, pills, cards and the menu.
+document.addEventListener('pointerdown', (e) => {
+  if (document.documentElement.dataset.motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const el = (e.target as HTMLElement | null)?.closest?.('.btn, .pill, .card, .nav, .ask-fab') as HTMLElement | null;
+  if (!el || (el as HTMLButtonElement).disabled) return;
+  const r = el.getBoundingClientRect();
+  const z = Number(getComputedStyle(document.documentElement).getPropertyValue('--zoom')) || 1;
+  const size = Math.max(r.width, r.height) * 2 / z;
+  const dot = document.createElement('span');
+  dot.className = 'ripple';
+  dot.style.cssText = `width:${size}px;height:${size}px;left:${(e.clientX - r.left) / z - size / 2}px;top:${(e.clientY - r.top) / z - size / 2}px`;
+  el.appendChild(dot);
+  setTimeout(() => dot.remove(), 600);
+  el.classList.remove('tapped'); void el.offsetWidth; el.classList.add('tapped');
+  setTimeout(() => el.classList.remove('tapped'), 400);
+}, { passive: true });
 import { startAutoSync } from './sync';
 import { APP } from './version';
 
