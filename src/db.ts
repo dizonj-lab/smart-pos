@@ -110,6 +110,26 @@ export interface DayMenu extends Synced {
   day: string;
   itemIds: number[];
   carried: Record<number, number>; // itemId -> portions carried from the day before
+  chefUids?: string[]; // the chefs who planned this day's menu, shown on the Menu page
+}
+
+/** One dish in a delivery the kitchen sent; the cashier accepts it (into stock) or turns it away. */
+export interface DispatchLine {
+  itemUid: string; name: string; portions: number; grams?: number;
+  state: 'pending' | 'accepted' | 'denied';
+  reason?: string; // why it was turned away
+  comment?: string; // optional note when accepted
+  decidedBy?: string; decidedAt?: number;
+}
+/** A delivery the kitchen sent to the counter. Synced, so the register tablet sees it coming. */
+export interface Dispatch extends Synced {
+  id?: number;
+  at: number; day: string;
+  from: string; // who brings it (a staff member)
+  sentBy?: string; // who pressed Send
+  cookedAt?: number; tempC?: number;
+  lines: DispatchLine[];
+  status: 'open' | 'closed';
 }
 
 /** The four built-in groups, plus any a supervisor adds in Settings (their id is stored as the role). */
@@ -213,6 +233,7 @@ export class PosDb extends Dexie {
   weborders!: Table<WebOrder, number>;
   roster!: Table<RosterDay, number>;
   fixes!: Table<TimeFix, number>;
+  dispatches!: Table<Dispatch, number>;
   constructor(name = 'smart-pos') {
     super(name);
     this.version(1).stores({
@@ -260,6 +281,8 @@ export class PosDb extends Dexie {
     this.version(6).stores({ weborders: 'id, status, createdAt' });
     // v7: monthly roster and time-fix requests.
     this.version(7).stores({ roster: '++id, &uid, updatedAt, day, userUid', fixes: '++id, &uid, updatedAt, userUid, status, day' });
+    // v8: deliveries the kitchen sends, for the counter to accept or turn away.
+    this.version(8).stores({ dispatches: '++id, &uid, updatedAt, day, status' });
     for (const t of SYNCED) {
       const table = this.table(t);
       table.hook('creating', (_pk, obj: any, tx: any) => {
@@ -283,7 +306,7 @@ export class PosDb extends Dexie {
   }
 }
 
-export const SYNCED = ['settings', 'users', 'items', 'shifts', 'menus', 'sales', 'moves', 'attendance', 'roster', 'fixes'] as const;
+export const SYNCED = ['settings', 'users', 'items', 'shifts', 'menus', 'sales', 'moves', 'attendance', 'roster', 'fixes', 'dispatches'] as const;
 export type SyncedTable = (typeof SYNCED)[number];
 
 const rid = () => (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2) + Date.now().toString(36));

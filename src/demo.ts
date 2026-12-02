@@ -191,7 +191,7 @@ export async function loadDemo(now = Date.now()) {
     // Tonight's menu: 8 dishes, two change each night, plus whatever was carried over.
     const tonight = Array.from({ length: 8 }, (_, k) => dishes[(n * 2 + k) % dishes.length]);
     for (const id of Object.keys(carried).map(Number)) if (!tonight.some((x) => x.id === id)) { const it = dishes.find((x) => x.id === id); if (it) tonight.push(it); }
-    await db.menus.put({ day: d, itemIds: [...tonight.map((x) => x.id!), ...drinks.map((x) => x.id!), ...(rice ? [rice.id!] : [])], carried });
+    await db.menus.put({ day: d, itemIds: [...tonight.map((x) => x.id!), ...drinks.map((x) => x.id!), ...(rice ? [rice.id!] : [])], carried, chefUids: users.filter((u) => u.p.team === 'chefA').map((u) => u.uid!) });
     // Drinks: a case each at the start, topped up every Monday.
     if (n === 0 || new Date(open).getDay() === 1) for (const it of drinks) add({ uid: `demo:in:${d}:${it.id}`, itemId: it.id!, type: n === 0 ? 'count' : 'in', qty: 24, at: open - 30 * MIN, day: d, note: n === 0 ? 'Starting count' : 'Stock in', by: sup('pm') });
 
@@ -305,5 +305,10 @@ export async function loadDemo(now = Date.now()) {
   }
   for (let i = 0; i < moves.length; i += 2000) await db.moves.bulkAdd(moves.slice(i, i + 2000));
   for (let i = 0; i < sales.length; i += 1000) await db.sales.bulkAdd(sales.slice(i, i + 1000));
+  // One delivery on its way, so the register's red badge and the accept / turn away window can be shown.
+  const sendFrom = users.find((u) => u.p.team === 'chefB')!;
+  const coming = dishes.slice(0, 3);
+  await db.dispatches.add({ uid: `demo:dispatch:${today}`, at: now - 6 * MIN, day: today, from: sendFrom.name, sentBy: sendFrom.name, cookedAt: now - 25 * MIN, tempC: 70, status: 'open',
+    lines: coming.map((it, k) => ({ itemUid: it.uid!, name: it.name, portions: [10, 8, 6][k], grams: [10, 8, 6][k] * SERVING_G, state: 'pending' as const })) });
   return { staff: users.length, days: DAYS_BACK + 1, sales: sales.length, punches: att.length };
 }

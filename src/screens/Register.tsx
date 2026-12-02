@@ -10,6 +10,7 @@ import { servingText } from '../photo';
 import { swatch, useItems, useSettings, useStock, useToast, useUser } from '../ui';
 import Payment from './Payment';
 import { DeliveryButton } from './Deliveries';
+import { ChefStrip } from './Chefs';
 
 export default function Register({ go }: { go: (t: Tab) => void }) {
   const [day, setDay] = useState('');
@@ -84,7 +85,7 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
         <div className="head">
           <div className="grow">
             <div className="muted small">{settings.outlet} · {user?.name ?? "Cashier"}</div>
-            <h1 style={{ fontSize: 28 }}>New order</h1>
+            <div className="row" style={{ gap: 14, flexWrap: 'wrap' }}><h1 style={{ fontSize: 28 }}>New order</h1><ChefStrip /></div>
           </div>
           {(orders.length > 0 || settings.webOrders) && (
             <button className={'btn' + (fresh ? ' primary' : '')} onClick={() => setShowOrders(true)} style={{ height: 48 }}>

@@ -240,3 +240,27 @@ export async function periodCsv(p: { from: string; to: string }, now = Date.now(
   }
   return lines.join('\n') + '\n';
 }
+
+/**
+ * The chefs (Kitchen group) working right now, and those missing from a block that has started (or that ended
+ * today with no time-in). Looks at tonight and the next day, so the 11 AM cooks show from 11 AM.
+ */
+export async function chefsNow(now = Date.now()): Promise<{ on: User[]; absent: User[] }> {
+  const s = await getSettings();
+  const r = rulesOf(s);
+  const { startHour, closeHour } = hoursOf(s);
+  const base = businessDayOf(new Date(now), startHour, closeHour);
+  const chefs = await db.users.filter((u) => u.active && u.role === 'kitchen').sortBy('name');
+  const on: User[] = [], absent: User[] = [];
+  for (const u of chefs) {
+    let state: '' | 'on' | 'absent' = '';
+    for (const day of [base, addDays(base, 1)]) {
+      const d = await dayResult(u.uid!, day, now);
+      const ls = liveState(d.plan?.kind, d.spans, d.recs, r, now);
+      if (ls.kind === 'in' || ls.kind === 'unrostered-in') { state = 'on'; break; }
+      if (ls.kind === 'missing' || (ls.kind === 'absent' && day === base)) state = 'absent';
+    }
+    if (state === 'on') on.push(u); else if (state === 'absent') absent.push(u);
+  }
+  return { on, absent };
+}
