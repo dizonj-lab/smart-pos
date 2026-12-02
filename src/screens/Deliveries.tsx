@@ -121,7 +121,7 @@ export function DeliveryButton() {
   const n = pendingCount(list);
   return (
     <>
-      <button className={'btn' + (n ? ' primary' : '')} style={{ height: 48, position: 'relative' }} onClick={() => setOpen(true)} aria-label={n ? `Deliveries: ${n} dishes coming` : 'Deliveries'}>
+      <button className={'btn keep-badge' + (n ? ' primary' : '')} style={{ height: 48, position: 'relative' }} onClick={() => setOpen(true)} aria-label={n ? `Deliveries: ${n} dishes coming` : 'Deliveries'}>
         {n ? 'Delivery coming' : 'Deliveries'}
         {n > 0 && <span aria-hidden="true" style={{ position: 'absolute', top: -8, right: -8, minWidth: 26, height: 26, padding: '0 7px', borderRadius: 999, background: '#E5383B', color: '#fff', fontWeight: 800, fontSize: 14, display: 'grid', placeItems: 'center', boxShadow: '0 0 0 2px rgba(255,255,255,.85)' }}>{n}</span>}
       </button>
