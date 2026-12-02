@@ -45,6 +45,14 @@ export default function Menu() {
     carryable.forEach((i) => { if (i.warm && (!i.trackStock || left(i.id!) > 0)) p[i.id!] = true; });
     setPicks(p);
   };
+  // Packaged goods (drinks, snacks: not warm dishes) that still have stock, so they need not be picked one by one each day.
+  const goods = items.filter((i) => !i.warm && i.trackStock && !ids.includes(i.id!) && left(i.id!) > 0);
+  const carryGoods = async () => {
+    const fromPrev = goods.filter((i) => prev?.itemIds.includes(i.id!)).map((i) => i.id!);
+    const fresh = goods.filter((i) => !prev?.itemIds.includes(i.id!)).map((i) => i.id!);
+    await addToMenu(day, fresh, fromPrev);
+    toast({ text: `Added ${goods.length} in-stock item${goods.length === 1 ? '' : 's'} (not dishes) to the ${label(day)} menu` });
+  };
   const confirm = async () => {
     const from = Object.keys(picks).filter((k) => picks[+k]).map(Number);
     const fresh = Object.keys(extra).filter((k) => extra[+k]).map(Number);
@@ -67,6 +75,7 @@ export default function Menu() {
           <button className="btn ghost" style={{ width: 44, padding: 0, border: 0 }} aria-label="Next day" onClick={() => go(1)}>›</button>
           <button className={'pill' + (day === base ? ' on' : '')} onClick={() => { setDay(base); setAdding(false); }}>Tonight</button>
         </div>
+        {goods.length > 0 && <button className="btn" onClick={carryGoods} title={goods.map((i) => i.name).join(', ')}>Carry over in-stock goods ({goods.length})</button>}
         <button className="btn primary" onClick={() => { setAdding(true); setPicks({}); setExtra({}); setQ(''); setCat('All'); }}>+ Add item</button>
       </div>
 

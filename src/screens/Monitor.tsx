@@ -66,7 +66,8 @@ export default function Monitor({ embedded = false }: { embedded?: boolean }) {
             <Kpi label="Busiest hour" value={busy(m.kpi)} sub={m.prev.busiestHour === null ? undefined : `was ${busy(m.prev)}`} />
           </section>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(260px, 2fr)', gap: 10, flex: 1, minHeight: 0 }}>
+          {/* On its own page the chart fills the screen; inside the Dashboard the page scrolls, so it takes a set height. */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(260px, 2fr)', gap: 10, ...(embedded ? { height: 460 } : { flex: 1, minHeight: 0 }) }}>
             <section className="glass" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }} aria-label="Sales chart">
               <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
                 <strong>Sales {group === 'hour' ? 'by hour' : group === 'day' ? 'by night' : group === 'week' ? 'by week' : 'by month'}</strong>

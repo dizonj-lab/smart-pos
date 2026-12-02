@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ROLE_NAMES, setAccess, signIn, tabsFor } from './auth';
 import { db, type User } from './db';
@@ -22,12 +22,12 @@ import { Toast, ToastContext, UserContext, useSettings, type ToastMsg } from './
 
 export type Tab = 'register' | 'kitchen' | 'menu' | 'inventory' | 'sales' | 'monitor' | 'ask' | 'report' | 'shift' | 'attendance' | 'roster' | 'settings' | 'help';
 const TABS: { id: Tab; label: string; icon: string }[] = [
+  { id: 'monitor', label: 'Dashboard', icon: 'M3 3h8v10H3zM13 3h8v6h-8zM13 11h8v10h-8zM3 15h8v6H3z' },
   { id: 'register', label: 'Register', icon: 'M3 4h2l2.5 11h11L21 7H6' },
   { id: 'kitchen', label: 'Kitchen', icon: 'M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 9.18 0A4 4 0 0 1 18 13.87V21H6zM6 17h12' },
   { id: 'menu', label: 'Menu', icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
   { id: 'inventory', label: 'Inventory', icon: 'M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8' },
   { id: 'sales', label: 'Sales', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
-  { id: 'monitor', label: 'Dashboard', icon: 'M3 3h8v10H3zM13 3h8v6h-8zM13 11h8v10h-8zM3 15h8v6H3z' },
   { id: 'ask', label: 'Ask', icon: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.4M12 15h.01' },
   { id: 'report', label: 'Report', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5' },
   { id: 'shift', label: 'Shift', icon: 'M2 6h20v12H2zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z' },
@@ -93,15 +93,16 @@ export default function App() {
       <div className="shell">
         <nav className="glass rail" aria-label="Main">
           <div className="logo" aria-hidden="true">K</div>
-          <div className="rail-tabs">{tabs.map((t) => (
+          <RailTabs>{tabs.map((t) => (
             <button key={t.id} className={'nav' + (tab === t.id ? ' on' : '')} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={t.icon} /></svg>
               {t.label}
             </button>
-          ))}</div>
-          <div style={{ marginTop: 'auto', textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <div className="small" style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>{user.name}</div>
-            <div className="muted" style={{ fontSize: 10 }}>{ROLE_NAMES[user.role]}</div>
+          ))}</RailTabs>
+          {/* Who is signed in, and Lock: never scrolls away, however many pages the role has. */}
+          <div className="rail-me">
+            <div className="small" title={user.name} style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.name.split(' ')[0]}</div>
+            <div className="muted" style={{ fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ROLE_NAMES[user.role]}</div>
             <button className="nav" onClick={lock} aria-label={`Lock. Signed in as ${user.name}`}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>
               Lock
@@ -128,6 +129,30 @@ export default function App() {
       {toast && <Toast msg={toast} />}
     </UserContext.Provider>
     </ToastContext.Provider>
+  );
+}
+
+/**
+ * The page buttons. When a role has more pages than fit (a supervisor on a short screen or large text), the list
+ * scrolls and shows a small arrow at the top or bottom, so nobody misses Settings at the end.
+ */
+function RailTabs({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ up: false, down: false });
+  const check = () => { const el = ref.current; if (el) setMore({ up: el.scrollTop > 4, down: el.scrollTop + el.clientHeight < el.scrollHeight - 4 }); };
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    check();
+    const ro = new ResizeObserver(check); ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const nudge = (dir: number) => ref.current?.scrollBy({ top: dir * 160, behavior: 'smooth' });
+  return (
+    <div className="rail-wrap">
+      {more.up && <button className="rail-more up" aria-label="More pages above" onClick={() => nudge(-1)}>▲</button>}
+      <div ref={ref} className={'rail-tabs' + (more.up ? ' fade-up' : '') + (more.down ? ' fade-down' : '')} onScroll={check}>{children}</div>
+      {more.down && <button className="rail-more down" aria-label="More pages below" onClick={() => nudge(1)}>▼</button>}
+    </div>
   );
 }
 

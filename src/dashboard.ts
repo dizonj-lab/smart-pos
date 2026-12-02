@@ -61,7 +61,12 @@ function topDishes(list: Sale[]) {
   return [...m.values()].sort((a, b) => b.amt - a.amt).slice(0, 8);
 }
 
-/** Orders per step (15 minutes) through a business day, with the day before, and the rate now. */
+/**
+ * Order speed through a business day: every 15 minutes, how many orders came in over the hour before
+ * (a rolling "orders per hour"). A rolling hour reads like a car's speedometer: smooth, in a unit people know,
+ * and it never jumps from 0 to 9 the way raw 15-minute counts do. The business day before gives the same line,
+ * and "pace" compares the speed now with the speed at the same time on that day.
+ */
 export async function velocity(day: string, stepMin = 15, now = Date.now()) {
   const { open, span } = await dayHours();
   const prevDay = addDays(day, -1);
@@ -69,24 +74,38 @@ export async function velocity(day: string, stepMin = 15, now = Date.now()) {
   const step = stepMin * 60_000;
   const n = Math.ceil((span * HOUR) / step);
   const count = (list: Sale[], d: string) => { const a = new Array(n).fill(0); for (const s of list) { const i = Math.floor((s.at - openAt(d, open)) / step); if (i >= 0 && i < n) a[i]++; } return a; };
+  // Orders in the hour up to the end of each step (fewer steps at opening, so the first hour isn't understated).
+  const per = Math.round(HOUR / step);
+  const rolling = (a: number[]) => a.map((_, i) => { const from = Math.max(0, i - per + 1); const sum = a.slice(from, i + 1).reduce((x, y) => x + y, 0); return +(sum * (per / (i - from + 1))).toFixed(1); });
   const c = count(cur, day), p = count(prev, prevDay);
+  const rc = rolling(c), rp = rolling(p);
   const elapsed = now - openAt(day, open);
   const running = elapsed > 0 && elapsed < span * HOUR;
+  const at = running ? Math.floor(elapsed / step) : null;
   const last = (ms: number) => cur.filter((s) => s.at > now - ms && s.at <= now).length;
-  const peakI = c.indexOf(Math.max(...c));
-  const labels = c.map((_, i) => { const t = new Date(openAt(day, open) + i * step); return t.getMinutes() === 0 ? hourLabel(t.getHours()) : ''; });
+  const peakI = rc.indexOf(Math.max(...rc));
+  const labels = c.map((_, i) => { const t = new Date(openAt(day, open) + (i + 1) * step); return t.getMinutes() === 0 ? hourLabel(t.getHours()) : ''; });
+  // The same moment on the business day before, for "faster or slower than last time".
+  const prevAtSameTime = running ? prev.filter((s) => { const t = s.at - openAt(prevDay, open); return t > elapsed - HOUR && t <= elapsed; }).length : null;
   return {
-    labels, cur: running ? c.slice(0, Math.floor(elapsed / step) + 1) : c, prev: p, stepMin, running,
-    perHourNow: running ? last(HOUR) : null, last15: running ? last(15 * 60_000) : null,
+    labels, stepMin, running, nowIndex: at,
+    rate: running ? rc.slice(0, (at ?? 0) + 1) : rc, prevRate: rp,
+    perHourNow: running ? last(HOUR) : null, last15: running ? last(15 * 60_000) : null, prevAtSameTime,
     avgPerHour: cur.length ? +(cur.length / Math.max(1, Math.min(span, (running ? elapsed : span * HOUR) / HOUR))).toFixed(1) : 0,
-    peak: c[peakI] ? { at: openAt(day, open) + peakI * step, orders: c[peakI] } : null,
+    peak: rc[peakI] ? { at: openAt(day, open) + (peakI + 1) * step - HOUR, until: openAt(day, open) + (peakI + 1) * step, perHour: Math.round(rc[peakI]) } : null,
+    peakEver: Math.max(1, ...rc, ...rp),
     orders: cur.length, prevOrders: p.reduce((a, b) => a + b, 0),
   };
 }
 
-/** A week (Monday to Sunday business days) of orders and sales by weekday and hour. */
+/**
+ * A week (Monday to Sunday business days) of orders and sales by weekday and hour. All 24 hours from opening are
+ * shown, the closed ones too, so a quiet hour or an order taken after closing is visible. `openHours` is how many
+ * of them fall inside business hours.
+ */
 export async function heatmap(weekStart: string) {
-  const { open, hours } = await dayHours();
+  const { open, span } = await dayHours();
+  const hours = Array.from({ length: 24 }, (_, i) => (open + i) % 24);
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const list = (await db.sales.where('day').between(days[0], days[6], true, true).toArray()).filter((s) => s.status !== 'void');
   const orders = days.map(() => hours.map(() => 0));
@@ -97,7 +116,7 @@ export async function heatmap(weekStart: string) {
     if (r < 0 || c < 0 || c >= hours.length) continue;
     orders[r][c]++; sales[r][c] += s.totals.due;
   }
-  return { days, hours, labels: hours.map(hourLabel), orders, sales };
+  return { days, hours, openHours: span, labels: hours.map(hourLabel), orders, sales };
 }
 
 export { weekOf };
