@@ -2,5 +2,5 @@ node_modules
 dist
 *.log
 *.tsbuildinfo
-data/
+/data/
 .env
