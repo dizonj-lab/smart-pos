@@ -12,7 +12,7 @@ import SettingsScreen from './screens/Settings';
 import Shift from './screens/Shift';
 import Menu from './screens/Menu';
 import Kitchen from './screens/Kitchen';
-import Monitor from './screens/Monitor';
+import Dashboard from './screens/Dashboard';
 import Ask from './screens/Ask';
 import Report from './screens/Report';
 import Help from './screens/Help';
@@ -27,7 +27,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'menu', label: 'Menu', icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
   { id: 'inventory', label: 'Inventory', icon: 'M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8' },
   { id: 'sales', label: 'Sales', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
-  { id: 'monitor', label: 'Monitor', icon: 'M3 3v18h18M7 15l4-4 3 3 6-6' },
+  { id: 'monitor', label: 'Dashboard', icon: 'M3 3h8v10H3zM13 3h8v6h-8zM13 11h8v10h-8zM3 15h8v6H3z' },
   { id: 'ask', label: 'Ask', icon: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.4M12 15h.01' },
   { id: 'report', label: 'Report', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5' },
   { id: 'shift', label: 'Shift', icon: 'M2 6h20v12H2zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z' },
@@ -110,7 +110,7 @@ export default function App() {
         <div className="main">
           {tab === 'register' && <Register go={setTab} />}
           {tab === 'kitchen' && <Kitchen />}
-          {tab === 'monitor' && <Monitor />}
+          {tab === 'monitor' && <Dashboard />}
           {tab === 'ask' && <Ask />}
           {tab === 'menu' && <Menu />}
           {tab === 'shift' && <Shift />}
