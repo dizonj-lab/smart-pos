@@ -34,6 +34,7 @@ export interface UtakImport {
   skipped: { row: number; name: string; reason: string }[];
   negativeMorningCounts: number; // utak rows whose morning inventory was below zero
   positiveCounts: Record<string, number>; // item name -> utak morning count, only where above zero
+  morning: Record<string, number>; // item name -> utak morning count as a starting count: negatives and blanks become 0
 }
 
 /**
@@ -53,6 +54,7 @@ export function parseUtakItems(csv: string): UtakImport {
   const skipped: UtakImport['skipped'] = [];
   let negativeMorningCounts = 0;
   const positiveCounts: Record<string, number> = {};
+  const morningOut: Record<string, number> = {};
   const seen = new Set<string>();
   lines.slice(1).forEach((line, idx) => {
     const c = splitCsvLine(line);
@@ -70,6 +72,7 @@ export function parseUtakItems(csv: string): UtakImport {
     if (seen.has(key)) return skipped.push({ row: idx + 2, name, reason: 'Duplicate' });
     seen.add(key);
     if (morning > 0 && Number.isInteger(morning)) positiveCounts[name] = morning;
+    morningOut[name] = morning > 0 ? Math.floor(morning) : 0;
     items.push({
       name, category, price, cost: cents(c[iCost] ?? ''),
       unit: /combo/i.test(option) ? 'combo' : option === 'Ala Carte' ? 'ala carte' : 'pc',
@@ -77,5 +80,5 @@ export function parseUtakItems(csv: string): UtakImport {
       active: iOff < 0 || (c[iOff] ?? '').trim().toLowerCase() !== 'true',
     });
   });
-  return { items, skipped, negativeMorningCounts, positiveCounts };
+  return { items, skipped, negativeMorningCounts, positiveCounts, morning: morningOut };
 }
