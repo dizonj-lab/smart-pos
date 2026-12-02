@@ -4,7 +4,8 @@ import { db } from '../db';
 import { kitchenView, markServed, type DishPlan, type KitchenView } from '../kitchen';
 import { freshness } from '../batches';
 import { useSettings, useToast } from '../ui';
-import { DeliveryForm, DeliveryList } from './Deliveries';
+import { DeliveryList, KitchenSend, SentList } from './Deliveries';
+import { ChefStrip } from './Chefs';
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
 const dur = (min: number) => (min < 60 ? `${Math.round(min)}m` : `${Math.floor(min / 60)}h ${Math.round(min % 60)}m`);
@@ -21,7 +22,7 @@ export default function Kitchen() {
   return (
     <>
       <div className="head">
-        <div className="grow"><div className="muted small">Tonight's orders, live</div><h1 style={{ fontSize: 28 }}>Kitchen</h1></div>
+        <div className="grow"><div className="muted small">Tonight's orders, live</div><div className="row" style={{ gap: 14, flexWrap: 'wrap' }}><h1 style={{ fontSize: 28 }}>Kitchen</h1><ChefStrip /></div></div>
         <div className="row" role="tablist" aria-label="Kitchen view">
           {([['plan', 'Cook plan'], ['deliveries', 'Deliveries'], ['tickets', `Tickets (${k.tickets.length})`]] as const).map(([v, l]) => (
             <button key={v} role="tab" aria-selected={view === v} className={'btn' + (view === v ? ' primary' : '')} style={{ height: 48, fontSize: 17 }} onClick={() => setView(v)}>{l}</button>
@@ -125,12 +126,17 @@ function Deliveries() {
   return (
     <div className="scroll" style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0 }}>
       <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <h2 style={{ fontSize: 20 }}>Record a delivery</h2>
-        <DeliveryForm />
+        <h2 style={{ fontSize: 20 }}>Send a delivery to the counter</h2>
+        <p className="muted small" style={{ margin: 0 }}>The register shows a red badge with the number of dishes coming. The cashier accepts each dish into stock, or turns it away with a reason.</p>
+        <KitchenSend />
+      </section>
+      <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <h2 style={{ fontSize: 20 }}>Sent tonight</h2>
+        <SentList />
       </section>
       <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <h2 style={{ fontSize: 20 }}>Tonight's deliveries</h2>
+          <h2 style={{ fontSize: 20 }}>Received at the counter tonight</h2>
           <label className="row small" style={{ gap: 6 }}>Kitchen needs
             <input className="fld" style={{ width: 70, height: 36 }} inputMode="numeric" aria-label="Minutes the kitchen needs to send a batch" defaultValue={s.deliveryLeadMin ?? 60}
               onBlur={(e) => { const v = Number(e.target.value); if (v > 0 && v <= 600) db.settings.put({ ...s, deliveryLeadMin: Math.round(v) }); }} />

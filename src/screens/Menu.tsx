@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { addDays, addToMenu, getMenu, removeFromMenu, today } from '../db';
 import { peso } from '../money';
-import { useItems, useStock, useToast } from '../ui';
+import { useItems, useStock, useToast, useUser } from '../ui';
+import { can } from '../auth';
+import { MenuChefs } from './Chefs';
 
 const label = (day: string) => {
   const [y, m, d] = day.split('-').map(Number);
@@ -12,6 +14,7 @@ const label = (day: string) => {
 /** Each business day has its own menu. Add item brings over last night's dishes or picks from the catalog. */
 export default function Menu() {
   const toast = useToast();
+  const user = useUser();
   const items = useItems().filter((i) => i.active);
   const stock = useStock();
   const [base, setBase] = useState('');
@@ -56,6 +59,7 @@ export default function Menu() {
         <div className="grow">
           <div className="muted small">Daily menu · the register only sells what is on tonight's menu</div>
           <h1 style={{ fontSize: 28 }}>Menu</h1>
+          <MenuChefs day={day} menu={menu} canEdit={can(user, 'menu')} />
         </div>
         <div className="glass row" role="group" aria-label="Menu date" style={{ padding: 4, borderRadius: 14, gap: 4 }}>
           <button className="btn ghost" style={{ width: 44, padding: 0, border: 0 }} aria-label="Previous day" onClick={() => go(-1)}>‹</button>

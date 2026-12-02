@@ -9,7 +9,7 @@
  * At the end of Day shift (12 PM) the cashier logs the leftovers: portions, weight, state and what happens to them.
  * A count lower than expected shows up in the Loss check. Fresh food carried over stays in stock for tonight.
  */
-import { db, getSettings, onHand, today, type Item, type StockMove } from './db';
+import { db, getActor, getSettings, onHand, today, type Dispatch, type Item, type StockMove } from './db';
 import { businessDayOf } from './money';
 import { businessHours, DEFAULT_SHIFTS } from './shifts';
 
@@ -35,7 +35,7 @@ export function weightCheck(portions: number, grams: number | undefined, serving
 }
 
 /** Records a delivery. Returns the weight warning, if any; the batch is saved either way. */
-export async function recordDelivery(item: Item, d: { portions: number; grams?: number; cookedAt?: number; from?: string; tempC?: number }) {
+export async function recordDelivery(item: Item, d: { portions: number; grams?: number; cookedAt?: number; from?: string; tempC?: number; comment?: string }) {
   if (!Number.isInteger(d.portions) || d.portions <= 0) throw new Error('Portions must be a whole number above zero');
   if (d.grams !== undefined && (!(d.grams > 0) || d.grams > 200_000)) throw new Error('Check the weight');
   const now = Date.now();
@@ -46,7 +46,7 @@ export async function recordDelivery(item: Item, d: { portions: number; grams?: 
   if (d.from?.trim()) batch.from = d.from.trim();
   if (d.tempC !== undefined && Number.isFinite(d.tempC)) batch.tempC = d.tempC;
   const warn = weightCheck(d.portions, d.grams, item.servingSize);
-  await db.moves.add({ itemId: item.id!, type: 'in', qty: d.portions, at: now, day: await today(), note: 'Delivery' + (warn ? ' · ' + warn.note : ''), batch });
+  await db.moves.add({ itemId: item.id!, type: 'in', qty: d.portions, at: now, day: await today(), note: 'Delivery' + (warn ? ' · ' + warn.note : '') + (d.comment?.trim() ? ' · Note: ' + d.comment.trim() : ''), batch });
   return warn;
 }
 
@@ -137,4 +137,52 @@ export async function leftoversOf(day: string) {
   const map = new Map<number, StockMove>();
   for (const m of moves.sort((a, b) => a.at - b.at)) map.set(m.itemId, m);
   return [...map.values()];
+}
+
+// ---------- Deliveries the kitchen sends ahead ----------
+// The chef presses Send with the dishes, portions and weights; the register shows a red badge with the number
+// of dishes coming. When it arrives the cashier accepts each dish (it goes into stock as a delivery batch,
+// with an optional comment) or turns it away with a reason.
+
+export async function sendDispatch(d: { from: string; cookedAt?: number; tempC?: number; lines: { item: Item; portions: number; grams?: number }[] }) {
+  if (!d.from.trim()) throw new Error('Pick who brings it');
+  const lines = d.lines.filter((l) => l.portions > 0);
+  if (!lines.length) throw new Error('Add at least one dish with its portions');
+  for (const l of lines) {
+    if (!Number.isInteger(l.portions)) throw new Error(`Portions of ${l.item.name} must be a whole number`);
+    if (l.grams !== undefined && (!(l.grams > 0) || l.grams > 200_000)) throw new Error(`Check the weight of ${l.item.name}`);
+  }
+  const rec: Dispatch = {
+    at: Date.now(), day: await today(), from: d.from.trim(), sentBy: getActor()?.name, status: 'open',
+    ...(d.cookedAt ? { cookedAt: d.cookedAt } : {}), ...(d.tempC !== undefined && Number.isFinite(d.tempC) ? { tempC: d.tempC } : {}),
+    lines: lines.map((l) => ({ itemUid: l.item.uid ?? 'item:' + l.item.name, name: l.item.name, portions: l.portions, ...(l.grams ? { grams: Math.round(l.grams) } : {}), state: 'pending' as const })),
+  };
+  rec.id = await db.dispatches.add(rec);
+  return rec;
+}
+
+/** Deliveries with dishes still waiting at the counter, oldest first. */
+export async function openDispatches() {
+  return (await db.dispatches.where('status').equals('open').toArray()).sort((a, b) => a.at - b.at);
+}
+export const pendingCount = (list: Dispatch[]) => list.reduce((n, d) => n + d.lines.filter((l) => l.state === 'pending').length, 0);
+
+/** Accepts or turns away one dish. Accepting adds it to stock as a delivery batch. Returns the weight warning, if any. */
+export async function decideLine(dispatchId: number, index: number, accept: boolean, text = '') {
+  if (!accept && !text.trim()) throw new Error('Type why it is turned away');
+  return db.transaction('rw', [db.dispatches, db.items, db.moves, db.settings], async () => {
+    const d = await db.dispatches.get(dispatchId);
+    const line = d?.lines[index];
+    if (!d || !line) throw new Error('Delivery not found');
+    if (line.state !== 'pending') throw new Error(`${line.name} was already ${line.state}`);
+    let warn: ReturnType<typeof weightCheck> = null;
+    if (accept) {
+      const item = await db.items.where('uid').equals(line.itemUid).first();
+      if (!item) throw new Error(`${line.name} is not in this tablet's items yet. Sync, then try again.`);
+      warn = await recordDelivery(item, { portions: line.portions, grams: line.grams, cookedAt: d.cookedAt, from: d.from, tempC: d.tempC, comment: text });
+    }
+    const lines = d.lines.map((l, i) => (i === index ? { ...l, state: accept ? 'accepted' as const : 'denied' as const, ...(text.trim() ? (accept ? { comment: text.trim() } : { reason: text.trim() }) : {}), decidedBy: getActor()?.name, decidedAt: Date.now() } : l));
+    await db.dispatches.update(dispatchId, { lines, status: lines.some((l) => l.state === 'pending') ? 'open' : 'closed' });
+    return warn;
+  });
 }
