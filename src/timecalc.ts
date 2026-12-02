@@ -36,6 +36,14 @@ export function at(day: string, hhmm: string, startHour: number, closeHour: numb
 
 /** A block as epoch times; an end at or before the start runs past midnight. */
 export function blockSpan(day: string, b: { start: string; end: string }, startHour: number, closeHour: number): Span {
+  // A daytime block that starts in the morning and ends in the afternoon gap (a chef's 11 AM to 6 PM,
+  // cooking for the 6:30 PM delivery) belongs to that calendar date, like the gap itself.
+  const mins = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  const s0 = mins(b.start), e0 = mins(b.end);
+  if (closeHour > 0 && closeHour <= startHour && s0 < closeHour * 60 && e0 > closeHour * 60 && e0 <= startHour * 60) {
+    const [y, m, d] = day.split('-').map(Number);
+    return { start: new Date(y, m - 1, d, Math.floor(s0 / 60), s0 % 60).getTime(), end: new Date(y, m - 1, d, Math.floor(e0 / 60), e0 % 60).getTime() };
+  }
   const start = at(day, b.start, startHour, closeHour);
   let end = at(day, b.end, startHour, closeHour);
   while (end <= start) end += 86_400_000;
