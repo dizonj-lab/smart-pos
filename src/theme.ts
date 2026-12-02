@@ -35,4 +35,29 @@ export function applyTheme(t: Theme) {
   else root.style.removeProperty('--a');
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', t.look === 'aura' ? '#16171b' : '#2E2620');
   try { localStorage.setItem(KEY, JSON.stringify(t)); } catch { /* private mode */ }
+  fitToWindow();
+}
+
+/**
+ * Keeps the app exactly the size of the window at every text size. Browsers scale a zoomed page differently
+ * (Safari and Chrome disagree on whether the size set on #root is zoomed too), so instead of trusting the CSS,
+ * measure what was drawn and correct it. Without this, Safari at Small text drew the app taller than the window
+ * and the Lock button fell off the bottom.
+ */
+export function fitToWindow() {
+  const el = document.getElementById('root');
+  if (!el) return;
+  el.style.height = ''; el.style.width = '';
+  const fix = (want: number, drawn: number, prop: 'height' | 'width') => {
+    if (!drawn || Math.abs(drawn - want) <= 1) return;
+    const set = parseFloat(getComputedStyle(el)[prop]);
+    if (set > 0) el.style[prop] = `${(set * want) / drawn}px`;
+  };
+  const r = el.getBoundingClientRect();
+  fix(window.innerHeight, r.height, 'height');
+  fix(document.documentElement.clientWidth, r.width, 'width');
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('resize', () => fitToWindow());
+  window.addEventListener('orientationchange', () => setTimeout(fitToWindow, 300));
 }
