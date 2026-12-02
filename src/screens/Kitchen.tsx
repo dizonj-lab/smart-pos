@@ -24,7 +24,7 @@ export default function Kitchen() {
       <div className="head">
         <div className="grow"><div className="muted small">Tonight's orders, live</div><div className="row" style={{ gap: 14, flexWrap: 'wrap' }}><h1 style={{ fontSize: 28 }}>Kitchen</h1><ChefStrip /></div></div>
         <div className="row" role="tablist" aria-label="Kitchen view">
-          {([['plan', 'Cook plan'], ['deliveries', 'Deliveries'], ['tickets', `Tickets (${k.tickets.length})`]] as const).map(([v, l]) => (
+          {([['plan', 'Cook plan'], ['deliveries', 'Dispatch delivery'], ['tickets', `Tickets (${k.tickets.length})`]] as const).map(([v, l]) => (
             <button key={v} role="tab" aria-selected={view === v} className={'btn' + (view === v ? ' primary' : '')} style={{ height: 48, fontSize: 17 }} onClick={() => setView(v)}>{l}</button>
           ))}
         </div>
@@ -116,7 +116,7 @@ function SendMore({ k }: { k: KitchenView }) {
     <section className="glass" role="alert" style={{ padding: '10px 16px', background: 'rgba(239,68,68,.28)' }}>
       <strong style={{ fontSize: 18 }}>Send the next batch: </strong>
       {need.map((d) => `${d.name} (${d.left === 0 ? 'sold out' : `${d.left} left, runs out in ~${dur(d.runsOutMin!)}`})`).join(' · ')}
-      <div className="muted small">The kitchen needs about {k.leadMin} minutes to cook and deliver. Change it under Deliveries.</div>
+      <div className="muted small">The kitchen needs about {k.leadMin} minutes to cook and deliver. Change it under Dispatch delivery.</div>
     </section>
   );
 }

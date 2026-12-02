@@ -114,21 +114,21 @@ export function DeliveryList() {
   );
 }
 
-/** The register's Deliveries button: a red badge with the number of dishes the kitchen has sent. */
+/** The register's Dispatch delivery button: a red badge with the number of dishes the kitchen has sent. */
 export function DeliveryButton() {
   const [open, setOpen] = useState(false);
   const list = useLiveQuery(() => openDispatches(), []) ?? [];
   const n = pendingCount(list);
   return (
     <>
-      <button className={'btn keep-badge' + (n ? ' primary' : '')} style={{ height: 48, position: 'relative' }} onClick={() => setOpen(true)} aria-label={n ? `Deliveries: ${n} dishes coming` : 'Deliveries'}>
-        {n ? 'Delivery coming' : 'Deliveries'}
+      <button className={'btn keep-badge' + (n ? ' primary' : '')} style={{ height: 48, position: 'relative' }} onClick={() => setOpen(true)} aria-label={n ? `Dispatch delivery: ${n} dishes coming` : 'Dispatch delivery'}>
+        {n ? 'Delivery coming' : 'Dispatch delivery'}
         {n > 0 && <span aria-hidden="true" style={{ position: 'absolute', top: -8, right: -8, minWidth: 26, height: 26, padding: '0 7px', borderRadius: 999, background: '#E5383B', color: '#fff', fontWeight: 800, fontSize: 14, display: 'grid', placeItems: 'center', boxShadow: '0 0 0 2px rgba(255,255,255,.85)' }}>{n}</span>}
       </button>
       {open && (
-        <div className="overlay" role="dialog" aria-modal="true" aria-label="Deliveries">
+        <div className="overlay" role="dialog" aria-modal="true" aria-label="Dispatch delivery">
           <div className="glass" style={{ width: 'min(860px, 96vw)', maxHeight: '90vh', padding: 18, display: 'flex', flexDirection: 'column', gap: 12, background: 'rgba(22,20,32,.94)' }}>
-            <div className="row" style={{ justifyContent: 'space-between' }}><h2 style={{ fontSize: 22 }}>{n ? `${n} dish${n === 1 ? '' : 'es'} coming from the kitchen` : 'Deliveries'}</h2><button className="btn" onClick={() => setOpen(false)}>Close</button></div>
+            <div className="row" style={{ justifyContent: 'space-between' }}><h2 style={{ fontSize: 22 }}>{n ? `${n} dish${n === 1 ? '' : 'es'} coming from the kitchen` : 'Dispatch delivery'}</h2><button className="btn" onClick={() => setOpen(false)}>Close</button></div>
             <ReceiveList list={list} />
           </div>
         </div>
