@@ -97,6 +97,49 @@ export async function copyFourWeeksBack(days: string[]) {
   }
 }
 
+export type CopyMode = 'fill' | 'replace';
+export interface CopyResult { copied: number; kept: number; cleared: number }
+
+/**
+ * Copies roster days to later days, for staff who are active now (resigned staff are left out).
+ * pairs: [source day, target day]. 'fill' only fills empty days; 'replace' overwrites them, and a person with
+ * nothing on the source day gets the target day cleared, so the copy matches exactly.
+ */
+export async function copyRosterDays(pairs: [string, string][], mode: CopyMode = 'fill'): Promise<CopyResult> {
+  const staff = (await db.users.filter((u) => u.active).toArray()).map((u) => u.uid!);
+  const res: CopyResult = { copied: 0, kept: 0, cleared: 0 };
+  await db.transaction('rw', db.roster, async () => {
+    for (const [from, to] of pairs) {
+      if (from === to) continue;
+      const src = new Map((await db.roster.where('day').equals(from).toArray()).map((r) => [r.userUid, r]));
+      const dst = new Map((await db.roster.where('day').equals(to).toArray()).map((r) => [r.userUid, r]));
+      for (const uid of staff) {
+        const r = src.get(uid), cur = dst.get(uid);
+        if (cur && mode === 'fill') { if (r) res.kept++; continue; }
+        if (r) { await setRosterDay(to, uid, r.kind, r.blocks.map((b) => ({ ...b }))); res.copied++; }
+        else if (cur && mode === 'replace') { await clearRosterDay(to, uid); res.cleared++; }
+      }
+    }
+  });
+  return res;
+}
+
+/** One day to each of the target days. */
+export const copyDayTo = (from: string, targets: string[], mode?: CopyMode) => copyRosterDays(targets.map((t) => [from, t]), mode);
+
+/** The 7 days starting at weekFrom (a Monday) to each of the next `weeks` weeks. */
+export function copyWeekTo(weekFrom: string, weeks: number, mode?: CopyMode) {
+  const pairs: [string, string][] = [];
+  for (let w = 1; w <= weeks; w++) for (let i = 0; i < 7; i++) pairs.push([addDays(weekFrom, i), addDays(weekFrom, i + 7 * w)]);
+  return copyRosterDays(pairs, mode);
+}
+
+/** Monday of the week a day falls in. */
+export function mondayOf(day: string) {
+  const [y, m, d] = day.split('-').map(Number);
+  return addDays(day, -((new Date(y, m - 1, d).getDay() + 6) % 7));
+}
+
 /**
  * The business day a time-in belongs to: the day of the person's roster block closest to it (within 3 hours),
  * so a chef who starts at 11 AM for tonight's 6:30 PM delivery is counted on tonight's day, not last night's.
