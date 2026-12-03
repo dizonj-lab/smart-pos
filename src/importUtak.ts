@@ -1,7 +1,7 @@
 import type { Item } from './db';
 
 /** Splits one CSV line, honouring double quotes ("" inside quotes is a literal quote). */
-function splitCsvLine(line: string): string[] {
+export function splitCsvLine(line: string): string[] {
   const out: string[] = [];
   let cur = '', q = false;
   for (let i = 0; i < line.length; i++) {
@@ -23,8 +23,8 @@ const WARM = /^(beef|pork|chicken|vegetables|noodles|rice|fish|seafood|silog|can
 // Made to order, services or supplies: sold without stock counts.
 const UNTRACKED = /^(service fees|rice|coffee|events|utensils)$/i;
 
-const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
-const cents = (s: string) => {
+export const tidy = (s: string) => s.replace(/\s+/g, ' ').trim();
+export const cents = (s: string) => {
   const n = parseFloat(s);
   return Number.isFinite(n) ? Math.round(n * 100) : 0;
 };

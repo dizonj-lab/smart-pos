@@ -68,6 +68,8 @@ export interface Sale extends Synced {
   voidBy?: string; // supervisor who approved the void
   voidAskedBy?: string; // who was signed in when the void was made
   servedAt?: number; // when the kitchen marked the order done
+  source?: 'utak'; // brought in from utak.io's sales history (no stock moves, not a sale rung here)
+  utak?: { tx: string; receipt: string; cost?: number }; // utak's transaction id, receipt number and cost (centavos)
 }
 
 export interface Shift extends Synced {
