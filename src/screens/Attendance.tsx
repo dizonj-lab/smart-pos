@@ -18,7 +18,7 @@ const date = (ms: number) => new Date(ms).toLocaleDateString('en-PH', { weekday:
 const greet = (ms: number) => { const h = new Date(ms).getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 const BIG = { fontSize: 22 };
 
-function PunchResult({ p, user, note, onDone }: { p: Punch; user: User; note?: string; onDone: () => void }) {
+export function PunchResult({ p, user, note, onDone }: { p: Punch; user: User; note?: string; onDone: () => void }) {
   const at = p.kind === 'out' ? p.rec.out! : p.rec.in;
   const color = p.kind === 'in' ? 'rgba(21,128,61,.35)' : p.kind === 'out' ? 'rgba(220,90,40,.35)' : 'var(--tile2)';
   return (
@@ -40,7 +40,7 @@ function PunchResult({ p, user, note, onDone }: { p: Punch; user: User; note?: s
 }
 
 /** Under each name on the kiosk: working, due, late, or when the shift starts. */
-function TileState({ u, board, working }: { u: User; board: ReturnType<typeof useBoard>; working: boolean }) {
+export function TileState({ u, board, working }: { u: User; board: ReturnType<typeof useBoard>; working: boolean }) {
   const row = board?.rows.find((r) => r.user.uid === u.uid);
   const t = row ? kioskText(row.state) : { text: working ? 'Working now' : 'Not timed in', tone: working ? 'ok' : 'mut' };
   const color = { ok: 'var(--ok)', warn: 'var(--warn)', mut: 'var(--mut)' }[t.tone];

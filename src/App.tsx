@@ -96,7 +96,7 @@ export default function App() {
   if (!user) {
     return (
       <ToastContext.Provider value={show}>
-        {user === null && <Lock onSignIn={enter} onAttendance={() => { location.hash = 'attendance'; setKiosk(true); }} />}
+        {user === null && <Lock onSignIn={enter} />}
         <UpdateBanner idle />
         <div className="muted" style={{ position: 'fixed', bottom: 8, right: 12, fontSize: 11 }}>{describeBuild()}</div>
         {toast && <Toast msg={toast} />}
