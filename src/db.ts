@@ -144,7 +144,12 @@ export interface User extends Synced {
   pinHash: string; // SHA-256 of uid + PIN, never the PIN itself
   active: boolean;
   photo?: string; // small JPEG data URL taken at registration, shown on sign-in and attendance
+  pay?: PayRate; // salary rate, seen and set by supervisors in Staff > People and pay
+  empId?: string; // employee ID, e.g. KUS-014
+  order?: number; // place in the roster when it is in 'My order' (set by dragging rows)
 }
+/** A daily rate, or a monthly rate (converted to a daily rate for each day's pay). restDay: 0 Sunday to 6 Saturday. */
+export interface PayRate { type: 'daily' | 'monthly'; rate: number /* centavos */; restDay?: number }
 
 /** One time-in to time-out for one person. */
 export interface Attendance extends Synced {
@@ -207,7 +212,9 @@ export interface Settings extends Synced {
   access?: Partial<Record<Role, { tabs: Tab[]; perms: Perm[] }>>;
   roleNames?: Partial<Record<Role, string>>;
   groups?: { id: string; name: string }[];
-  holidays?: import('./holidays').Holiday[]; // regular and special holidays; PH_HOLIDAYS until a supervisor edits the list
+  holidays?: import('./holidays').Holiday[];
+  daysPerYear?: number; // monthly rate × 12 ÷ this = daily rate (313: 6-day week; 261: 5-day week; 365: paid every day)
+  rosterSort?: import('./staffOrder').StaffSort; // how roster rows are ordered (default 'custom')
   attRules?: Partial<AttendanceRules>;
   punchPlace?: { on: boolean; lat: number; lon: number; radiusM: number; label?: string }; // time in only near the outlet
   punchDevices?: { on: boolean; allowed: { id: string; name: string }[] }; // time in only on these tablets // user groups a supervisor added; their pages and actions are in `access`

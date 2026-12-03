@@ -64,7 +64,7 @@ export default function MigrationPanel() {
         <p className="muted small" style={{ margin: 0 }}>
           A spreadsheet saved as CSV with a <b>Name</b> column (or First name and Last name). Optional: <b>Role</b> or Position
           (Supervisor, Cashier, Chef or Kitchen, Auditor, or one of your groups), <b>PIN</b> (6 digits) and <b>Active</b> or Status.
-          People without a PIN get 123456; ask them to change it. People already in Staff and access are left as they are.
+          People without a PIN get 123456; ask them to change it. People already in Staff › People and pay are left as they are.
         </p>
         <button className="btn" onClick={template}>Download a staff template</button>
       </section>
@@ -114,7 +114,7 @@ function MigrationSummary({ res, onClose }: { res: MigrationResult; onClose: () 
                 <td>{c.staff ? <span className="chip ok">Linked to {c.staff}</span> : <span className="chip">Not in staff list</span>}</td></tr>
             ))}
           </tbody></table>
-          {sales.cashiers.some((c) => !c.staff) && <p className="muted small" style={{ margin: 0 }}>Sales by a cashier not in Staff and access keep their utak name. Add them in Staff and access (or load a staff list), then load the sales files again to link their sales.</p>}
+          {sales.cashiers.some((c) => !c.staff) && <p className="muted small" style={{ margin: 0 }}>Sales by a cashier not in Staff keep their utak name. Add them in Staff › People and pay (or load a staff list), then load the sales files again to link their sales.</p>}
           {sales.newItems.length > 0 && (<>
             <p className="small" style={{ margin: 0 }}><b>{sales.newItems.length} items not in inventory</b> were added as hidden items so their sales still count. Rename or merge them in Items and prices.</p>
             <div className="small muted">{sales.newItems.map((n) => `${n.name} (${n.lines})`).join(' · ')}</div>

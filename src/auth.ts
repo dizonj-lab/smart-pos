@@ -9,7 +9,7 @@ import type { Tab } from './App';
 import { db, setActor, type BuiltinRole, type Role, type Settings, type User } from './db';
 import { sha256Hex } from './sha256';
 
-/** Built-in groups. Supervisors can add more in Settings › Staff and access; see allRoles(). */
+/** Built-in groups. Supervisors can add more in Staff › People and pay; see allRoles(). */
 export const ROLES: BuiltinRole[] = ['supervisor', 'cashier', 'kitchen', 'auditor'];
 export const DEFAULT_ROLE_NAMES: Record<BuiltinRole, string> = { supervisor: 'Supervisor', cashier: 'Cashier', kitchen: 'Kitchen', auditor: 'iQOR auditor' };
 const isBuiltin = (r: Role): r is BuiltinRole => (ROLES as string[]).includes(r);

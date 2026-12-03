@@ -3,7 +3,7 @@ import { currentPosition, rulesOf } from '../attendance';
 import { db, DEVICE, type AttendanceRules } from '../db';
 import { useSettings, useToast } from '../ui';
 
-/** Settings › Staff and access: grace and late rules, and where and on which tablets staff may time in. */
+/** Staff › People and pay: grace and late rules, and where and on which tablets staff may time in. */
 export function AttendanceRulesPanel() {
   const s = useSettings();
   const toast = useToast();
