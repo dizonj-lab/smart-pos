@@ -49,12 +49,12 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .rail-me { flex: none; text-align: center; display: flex; flex-direction: column; gap: 2px; padding-top: 6px; border-top: 1px solid var(--line); }
 .rail-me .nav { min-height: 44px; padding: 5px 0; }
 /* The Kusinaku mark as smoked glass: dark translucent disc, blurred backdrop, a light rim and a soft highlight. */
-.rail .logo { flex: none; width: 46px; height: 46px; border-radius: 50%; margin: 2px auto 8px; display: grid; place-items: center; position: relative; overflow: hidden;
+.rail .logo, .logo-glass { flex: none; width: 46px; height: 46px; border-radius: 50%; margin: 2px auto 8px; display: grid; place-items: center; position: relative; overflow: hidden;
   font-family: Fraunces, serif; font-size: 21px; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.5);
   background: radial-gradient(120% 90% at 30% 15%, rgba(255,255,255,.28), rgba(255,255,255,.04) 45%, rgba(0,0,0,.35) 100%), rgba(10,10,14,.45);
   border: 1px solid rgba(255,255,255,.35); box-shadow: inset 0 1px 1px rgba(255,255,255,.45), inset 0 -6px 12px rgba(0,0,0,.35), 0 6px 18px rgba(0,0,0,.35), 0 0 0 3px rgba(var(--p1), .25);
   -webkit-backdrop-filter: blur(10px) saturate(160%); backdrop-filter: blur(10px) saturate(160%); }
-.rail .logo::after { content: ''; position: absolute; inset: 3px 8px auto; height: 40%; border-radius: 50% 50% 40% 40%; background: linear-gradient(rgba(255,255,255,.35), rgba(255,255,255,0)); pointer-events: none; }
+.rail .logo::after, .logo-glass::after { content: ''; position: absolute; inset: 3px 8px auto; height: 40%; border-radius: 50% 50% 40% 40%; background: linear-gradient(rgba(255,255,255,.35), rgba(255,255,255,0)); pointer-events: none; }
 .nav { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; border-radius: 14px; background: transparent; color: var(--mut); font-size: 11px; font-weight: 600; min-height: 52px; }
 .nav.on { background: var(--tile2); color: var(--ink); }
 .main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
@@ -204,3 +204,7 @@ html, body { overflow: hidden; } /* pages scroll inside their own panels; the wi
 .ask-panel { position: fixed; right: 22px; bottom: 98px; z-index: 9; width: min(440px, calc(100vw - 44px)); height: min(620px, calc(100vh - 130px)); padding: 16px; display: flex; flex-direction: column; gap: 10px; background: rgba(22,20,32,.94); transform-origin: bottom right; animation: grow .25s cubic-bezier(.2,.9,.3,1.2) both; }
 @keyframes grow { from { opacity: 0; transform: scale(.85) translateY(10px); } to { opacity: 1; transform: none; } }
 [data-motion="on"] .btn.keep-badge { overflow: visible; } /* the red count sits outside the button */
+/* Sign-in screen: the K mark a little bigger, and status chips. */
+.logo-glass { width: 60px; height: 60px; font-size: 27px; margin: 0; }
+.chip-lg { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 999px !important; font-size: 14px; font-weight: 600; animation: none; }
+.signin .glass { -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%); }

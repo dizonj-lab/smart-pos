@@ -4,7 +4,7 @@ import { db } from '../db';
 import { kitchenView, markServed, type DishPlan, type KitchenView } from '../kitchen';
 import { freshness } from '../batches';
 import { useSettings, useToast } from '../ui';
-import { DeliveryList, KitchenSend, SentList } from './Deliveries';
+import { DeliveryList, KitchenSend, LeftoverLog, SentList } from './Deliveries';
 import { ChefStrip } from './Chefs';
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
@@ -12,8 +12,9 @@ const dur = (min: number) => (min < 60 ? `${Math.round(min)}m` : `${Math.floor(m
 const COLORS: Record<DishPlan['status'], string> = { ok: 'rgba(34,197,94,.55)', low: 'rgba(245,158,11,.7)', out: 'rgba(239,68,68,.7)', untracked: 'rgba(148,163,184,.4)' };
 
 /** Kitchen screen: what to cook next, how fast orders come in, and the open tickets. */
-export default function Kitchen() {
-  const [view, setView] = useState<'plan' | 'tickets' | 'deliveries'>('plan');
+/** `start` opens a tab straight away, e.g. from the commissary sign-in shortcuts. */
+export default function Kitchen({ start }: { start?: 'deliveries' | 'leftovers' }) {
+  const [view, setView] = useState<'plan' | 'tickets' | 'deliveries' | 'leftovers'>(start ?? 'plan');
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const k = useLiveQuery(async () => { await Promise.all([db.sales.count(), db.moves.count(), db.shifts.count()]); return kitchenView(now); }, [now]);
@@ -24,14 +25,14 @@ export default function Kitchen() {
       <div className="head">
         <div className="grow"><div className="muted small">Tonight's orders, live</div><div className="row" style={{ gap: 14, flexWrap: 'wrap' }}><h1 style={{ fontSize: 28 }}>Kitchen</h1><ChefStrip /></div></div>
         <div className="row" role="tablist" aria-label="Kitchen view">
-          {([['plan', 'Cook plan'], ['deliveries', 'Dispatch delivery'], ['tickets', `Tickets (${k.tickets.length})`]] as const).map(([v, l]) => (
+          {([['plan', 'Cook plan'], ['deliveries', 'Dispatch delivery'], ['leftovers', 'Leftovers'], ['tickets', `Tickets (${k.tickets.length})`]] as const).map(([v, l]) => (
             <button key={v} role="tab" aria-selected={view === v} className={'btn' + (view === v ? ' primary' : '')} style={{ height: 48, fontSize: 17 }} onClick={() => setView(v)}>{l}</button>
           ))}
         </div>
       </div>
       {view !== 'deliveries' && <VelocityStrip k={k} now={now} />}
       {view === 'plan' && <SendMore k={k} />}
-      {view === 'plan' ? <CookPlan dishes={k.dishes} now={now} /> : view === 'deliveries' ? <Deliveries /> : <Tickets k={k} now={now} />}
+      {view === 'plan' ? <CookPlan dishes={k.dishes} now={now} /> : view === 'deliveries' ? <Deliveries /> : view === 'leftovers' ? <div className="scroll" style={{ flex: 1, minHeight: 0 }}><LeftoverLog /></div> : <Tickets k={k} now={now} />}
     </>
   );
 }

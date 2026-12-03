@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { ROLE_NAMES, setAccess, signIn, tabsFor } from './auth';
 import { db, type User } from './db';
-import Lock from './screens/Lock';
+import Lock, { useTerminal } from './screens/Lock';
+import type { Intent } from './terminal';
 import Roster from './screens/Roster';
 import AttendanceTab, { AttendanceKiosk } from './screens/Attendance';
 import Register from './screens/Register';
@@ -50,8 +51,20 @@ export default function App() {
   const settings = useSettings();
   setAccess(settings); // page access a supervisor set in Settings, synced from any tablet
   const lockMinutes = settings.lockMinutes ?? 15;
+  const term = useTerminal();
+  const [kitchenStart, setKitchenStart] = useState<'deliveries' | 'leftovers' | undefined>();
   const lock = () => { signIn(null); setUserId(null); };
-  const enter = (u: User) => { signIn(u); setUserId(u.id!); const allowed = tabsFor(u.role); if (!allowed.includes(tab)) setTab(allowed[0]); };
+  // Where to land after sign-in: a commissary shortcut opens its page; otherwise the tablet's main page.
+  const enter = (u: User, intent?: Intent) => {
+    signIn(u); setUserId(u.id!);
+    const allowed = tabsFor(u.role);
+    const want: Tab | undefined = intent === 'dispatch' || intent === 'leftovers'
+      ? (allowed.includes('kitchen') ? 'kitchen' : intent === 'leftovers' && allowed.includes('shift') ? 'shift' : undefined)
+      : term.job === 'register' ? 'register' : term.job === 'commissary' && allowed.includes('kitchen') ? 'kitchen' : undefined;
+    setKitchenStart(intent === 'dispatch' ? 'deliveries' : intent === 'leftovers' ? 'leftovers' : undefined);
+    if (want && allowed.includes(want)) setTab(want);
+    else if (!allowed.includes(tab)) setTab(allowed[0]);
+  };
 
   useEffect(() => { if (user) signIn(user); if (user && !user.active) lock(); }, [user]);
   // Lock after a few idle minutes, so the next person signs in as themselves.
@@ -65,7 +78,9 @@ export default function App() {
 
   // Help is there for everyone, whatever pages their role has.
   // Ask is not a page in the left panel any more: it floats at the lower right on every page (see AskFloat).
-  const tabs = user ? TABS.filter((t) => t.id !== 'ask' && (t.id === 'help' || tabsFor(user.role).includes(t.id))) : [];
+  // An outlet register tablet is for cashiering: only the counter pages show there (Settings stays for supervisors).
+  const REGISTER_PAGES: Tab[] = ['register', 'sales', 'shift', 'menu', 'help', 'settings'];
+  const tabs = user ? TABS.filter((t) => t.id !== 'ask' && (t.id === 'help' || tabsFor(user.role).includes(t.id)) && (term.job !== 'register' || REGISTER_PAGES.includes(t.id))) : [];
   // If a supervisor takes a page away from this role while it is open, move to one they still have.
   useEffect(() => { if (user && tabs.length && !tabs.some((t) => t.id === tab)) setTab(tabs[0].id); }, [user, tabs.map((t) => t.id).join(), tab]);
   if (kiosk) {
@@ -94,7 +109,7 @@ export default function App() {
         <nav className="glass rail" aria-label="Main">
           <div className="logo" aria-hidden="true">K</div>
           <RailTabs>{tabs.map((t) => (
-            <button key={t.id} className={'nav' + (tab === t.id ? ' on' : '')} aria-current={tab === t.id ? 'page' : undefined} onClick={() => setTab(t.id)}>
+            <button key={t.id} className={'nav' + (tab === t.id ? ' on' : '')} aria-current={tab === t.id ? 'page' : undefined} onClick={() => { setTab(t.id); setKitchenStart(undefined); }}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={t.icon} /></svg>
               {t.label}
             </button>
@@ -103,15 +118,15 @@ export default function App() {
           <div className="rail-me">
             <div className="small" title={user.name} style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.name.split(' ')[0]}</div>
             <div className="muted" style={{ fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ROLE_NAMES[user.role]}</div>
-            <button className="nav" onClick={lock} aria-label={`Lock. Signed in as ${user.name}`}>
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4" /></svg>
-              Lock
+            <button className="nav" onClick={lock} aria-label={`${term.job === 'register' ? 'Switch cashier' : 'Lock'}. Signed in as ${user.name}`}>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={term.job === 'register' ? 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3' : 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4'} /></svg>
+              {term.job === 'register' ? 'Switch' : 'Lock'}
             </button>
           </div>
         </nav>
         <div className="main">
           {tab === 'register' && <Register go={setTab} />}
-          {tab === 'kitchen' && <Kitchen />}
+          {tab === 'kitchen' && <Kitchen key={kitchenStart ?? 'plan'} start={kitchenStart} />}
           {tab === 'monitor' && <Dashboard />}
           {tab === 'menu' && <Menu />}
           {tab === 'shift' && <Shift />}
