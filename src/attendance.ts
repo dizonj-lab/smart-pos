@@ -4,6 +4,9 @@
  * new time-in, and the old one waits for a supervisor to set its time-out.
  */
 import { db, getActor, today, type Attendance, type User } from './db';
+import { DAY_KIND_LABEL, holidayOn, kindLookup, PH_HOLIDAYS } from './holidays';
+import { type HourBucket } from './timecalc';
+export const sumBucket = (b?: HourBucket) => (b ? b.regular + b.ot + b.night + b.nightOt : 0);
 
 export const FORGOT_AFTER_MS = 18 * 3600_000;
 const DOUBLE_TAP_MS = 60_000;
@@ -73,6 +76,7 @@ import { addDays } from './db';
 import { blockSpan, computeDay, daysIn, distanceM, liveState, performanceOf, type DayResult, type LiveState, type Performance, type Span } from './timecalc';
 
 export const rulesOf = (s: Settings): AttendanceRules => ({ ...DEFAULT_RULES, ...(s.attRules ?? {}) });
+export const kindOfDay = (s: Settings) => kindLookup(s.holidays ?? PH_HOLIDAYS);
 const hoursOf = (s: Settings) => businessHours(s.shifts ?? DEFAULT_SHIFTS, s.dayStartsWith);
 
 export async function setRosterDay(day: string, userUid: string, kind: RosterDay['kind'], blocks: RosterDay['blocks'] = []) {
@@ -196,12 +200,13 @@ export async function dayResult(userUid: string, day: string, now = Date.now()):
   const plan = await db.roster.where('uid').equals(`roster:${day}:${userUid}`).first();
   const recs = await db.attendance.where('day').equals(day).filter((r) => r.userUid === userUid).toArray();
   const spans = plan?.kind === 'work' ? plan.blocks.map((b) => blockSpan(day, b, startHour, closeHour)) : [];
-  return { plan, recs, spans, result: computeDay(spans, recs, rulesOf(s), now) };
+  return { plan, recs, spans, result: computeDay(spans, recs, rulesOf(s), now, kindOfDay(s)) };
 }
 
 export async function periodRows(userUid: string, p: { from: string; to: string }, now = Date.now()) {
   const rows = [];
-  for (const day of daysIn(p)) rows.push({ day, ...(await dayResult(userUid, day, now)) });
+  const s = await getSettings();
+  for (const day of daysIn(p)) rows.push({ day, holiday: holidayOn(day, s.holidays ?? PH_HOLIDAYS), ...(await dayResult(userUid, day, now)) });
   return rows;
 }
 
@@ -297,7 +302,8 @@ export async function periodCsv(p: { from: string; to: string }, now = Date.now(
   const users = await db.users.filter((u) => u.active).sortBy('name');
   const hhmm = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString('en-PH', { hour: '2-digit', minute: '2-digit', hour12: false }) : '');
   const q = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
-  const lines = [['Name', 'Day', 'Roster', 'Scheduled', 'Time in', 'Time out', 'Late min', 'Late charged', 'Undertime', 'Paid min', 'Regular min', 'OT min', 'Night min', 'Status'].join(',')];
+  const lines = [['Name', 'Day', 'Roster', 'Scheduled', 'Time in', 'Time out', 'Late min', 'Late charged', 'Undertime', 'Paid min', 'Regular min', 'OT min', 'Night min', 'Status', 'Day type', 'Regular (day) min', 'OT (day) min', 'Night min (first 8 h)', 'Night OT min', 'Unpaid break min', 'Regular holiday min', 'Special holiday min'].join(',')];
+  const kindOf = kindOfDay(await getSettings());
   for (const u of users) {
     for (const row of await periodRows(u.uid!, p, now)) {
       const { plan, recs, result: d } = row;
@@ -305,7 +311,9 @@ export async function periodCsv(p: { from: string; to: string }, now = Date.now(
       const sched = d.blocks.map((b) => `${hhmm(b.start)}-${hhmm(b.end)}`).join(' + ');
       const status = d.offRoster ? 'not rostered' : plan?.kind === 'rest' ? 'rest' : plan?.kind === 'leave' ? 'leave' : d.absent ? 'absent' : d.blocks.some((b) => b.open) ? 'open' : d.blocks.some((b) => b.firstIn !== undefined) ? 'worked' : 'upcoming';
       lines.push([u.name, row.day, plan?.kind ?? '', sched, recs.map((x) => hhmm(x.in)).join(' + '), recs.map((x) => hhmm(x.out)).join(' + '),
-        d.blocks.reduce((a, b) => a + b.lateMin, 0), d.chargedLateMin, d.undertimeMin, d.paidMin, d.regularMin, d.otMin, d.nightMin, status].map(q).join(','));
+        d.blocks.reduce((a, b) => a + b.lateMin, 0), d.chargedLateMin, d.undertimeMin, d.paidMin, d.regularMin, d.otMin, d.nightMin, status,
+        DAY_KIND_LABEL[kindOf(row.day)], d.split.total.regular, d.split.total.ot, d.split.total.night, d.split.total.nightOt, d.split.breakMin,
+        sumBucket(d.split.byKind['regular-holiday']), sumBucket(d.split.byKind['special-holiday'])].map(q).join(','));
     }
   }
   return lines.join('\n') + '\n';

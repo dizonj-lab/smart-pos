@@ -10,6 +10,7 @@ import { allRoles, createUser, DEFAULT_ROLE_NAMES, NEW_GROUP_TABS, permsFor, ROL
 import { squarePhoto } from '../photo';
 import type { Tab } from '../App';
 import MigrationPanel from './Migration';
+import { PH_HOLIDAYS, type Holiday } from '../holidays';
 import type { Role } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { shrinkImage } from '../cash';
@@ -57,6 +58,7 @@ export default function SettingsScreen() {
           {s.vatMode === 'custom' && <label className="f">Custom rate (%)<input className="fld" inputMode="decimal" value={s.customPct} onChange={(e) => save({ customPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></label>}
         </section>
         <ShiftsPanel />
+        <HolidaysPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Closing the drawer</h2>
           <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.blindCount ?? true} onChange={(e) => save({ blindCount: e.target.checked })} />
@@ -741,4 +743,42 @@ function DemoPanel() {
     {!ask ? <button className="btn" onClick={() => setAsk(true)}>Load demo data…</button>
       : <div className="row"><button className="btn grow" disabled={busy} onClick={() => setAsk(false)}>Cancel</button><button className="btn primary grow" disabled={busy} onClick={go}>{busy ? 'Loading…' : "Replace this tablet's data with the demo"}</button></div>}
   </>;
+}
+
+/** Regular and special holidays: preloaded with the usual Philippine list, editable each year. */
+function HolidaysPanel() {
+  const s = useSettings();
+  const list = s.holidays ?? PH_HOLIDAYS;
+  const years = [...new Set([...list.map((h) => h.date.slice(0, 4)), String(new Date().getFullYear())])].sort();
+  const [year, setYear] = useState(String(new Date().getFullYear()));
+  const [date, setDate] = useState('');
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<Holiday['kind']>('regular-holiday');
+  const save = (next: Holiday[]) => db.settings.put({ ...s, holidays: [...next].sort((a, b) => a.date.localeCompare(b.date)) });
+  const shown = list.filter((h) => h.date.startsWith(year));
+  const fmt = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' });
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <h2 style={{ fontSize: 20 }}>Holidays</h2>
+      <p className="muted small" style={{ margin: 0 }}>Hours worked on these dates are shown as regular or special holiday hours in the roster and attendance. The list starts with the usual Philippine holidays; check it against each year's proclamation. Eid dates are announced shortly before.</p>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>{years.map((y) => <button key={y} className={'pill' + (y === year ? ' on' : '')} onClick={() => setYear(y)}>{y}</button>)}</div>
+      <div className="scroll" style={{ maxHeight: 260 }}>
+        <table className="small"><tbody>
+          {shown.map((h) => (
+            <tr key={h.date + h.name}><td style={{ whiteSpace: 'nowrap' }}>{fmt(h.date)}</td><td>{h.name}</td>
+              <td><span className={'chip' + (h.kind === 'regular-holiday' ? ' warn' : '')}>{h.kind === 'regular-holiday' ? 'Regular' : 'Special'}</span></td>
+              <td><button className="btn ghost" style={{ height: 32 }} onClick={() => save(list.filter((x) => x !== h))}>Remove</button></td></tr>
+          ))}
+          {!shown.length && <tr><td className="muted">No holidays for {year} yet.</td></tr>}
+        </tbody></table>
+      </div>
+      <div className="row" style={{ gap: 6, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <label className="f" style={{ flex: '1 1 140px' }}>Date<input className="fld" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
+        <label className="f" style={{ flex: '2 1 160px' }}>Name<input className="fld" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. City fiesta" /></label>
+        <label className="f" style={{ flex: '1 1 120px' }}>Kind<select className="fld" value={kind} onChange={(e) => setKind(e.target.value as Holiday['kind'])}><option value="regular-holiday">Regular</option><option value="special-holiday">Special</option></select></label>
+        <button className="btn" disabled={!date || !name.trim()} onClick={() => { save([...list.filter((x) => x.date !== date), { date, name: name.trim(), kind }]); setYear(date.slice(0, 4)); setDate(''); setName(''); }}>Add</button>
+      </div>
+      {s.holidays && <button className="btn ghost" onClick={() => db.settings.put({ ...s, holidays: undefined })}>Go back to the usual list</button>}
+    </section>
+  );
 }

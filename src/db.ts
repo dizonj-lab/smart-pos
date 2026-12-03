@@ -207,6 +207,7 @@ export interface Settings extends Synced {
   access?: Partial<Record<Role, { tabs: Tab[]; perms: Perm[] }>>;
   roleNames?: Partial<Record<Role, string>>;
   groups?: { id: string; name: string }[];
+  holidays?: import('./holidays').Holiday[]; // regular and special holidays; PH_HOLIDAYS until a supervisor edits the list
   attRules?: Partial<AttendanceRules>;
   punchPlace?: { on: boolean; lat: number; lon: number; radiusM: number; label?: string }; // time in only near the outlet
   punchDevices?: { on: boolean; allowed: { id: string; name: string }[] }; // time in only on these tablets // user groups a supervisor added; their pages and actions are in `access`

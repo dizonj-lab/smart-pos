@@ -6,9 +6,11 @@
  *  - Leaving before the block ends is undertime, charged by the minute.
  *  - Unpaid break: 30 min for every full 4 scheduled hours of a block (8 h → 1 h, 5 h → 30 min).
  *  - Over 8 paid hours in a day is overtime; 10 PM to 6 AM is night time (night differential).
- * Pay rates and holidays come later; this works out the hours.
+ * Pay rates come later; this works out the hours, split by kind (regular, OT, night, night OT) and by
+ * the kind of calendar day each minute falls on (regular day, regular holiday, special holiday).
  */
 import type { AttendanceRules } from './db';
+import type { DayKind } from './holidays';
 
 export interface Span { start: number; end: number } // epoch ms
 export interface BlockResult {
@@ -17,7 +19,7 @@ export interface BlockResult {
   lateMin: number; chargedLateMin: number; undertimeMin: number; breakMin: number; paidMin: number; nightMin: number;
   absent: boolean; open: boolean; // open: timed in, not out yet
 }
-export interface DayResult { blocks: BlockResult[]; paidMin: number; regularMin: number; otMin: number; nightMin: number; chargedLateMin: number; undertimeMin: number; absent: boolean; offRoster: boolean }
+export interface DayResult { blocks: BlockResult[]; split: HourSplit; paidMin: number; regularMin: number; otMin: number; nightMin: number; chargedLateMin: number; undertimeMin: number; absent: boolean; offRoster: boolean }
 
 const MIN = 60_000;
 const overlap = (a: Span, b: Span) => Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start));
@@ -67,8 +69,59 @@ export function chargeLate(lateMin: number, r: AttendanceRules) {
   return Math.ceil(lateMin / r.lateStepMin) * r.lateStepMin;
 }
 
+export interface HourBucket { regular: number; ot: number; night: number; nightOt: number }
+export interface HourSplit { paidMin: number; breakMin: number; total: HourBucket; byKind: Partial<Record<DayKind, HourBucket>> }
+const emptyBucket = (): HourBucket => ({ regular: 0, ot: 0, night: 0, nightOt: 0 });
+const localDate = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+/**
+ * Splits a day's paid minutes into regular, OT (after 8 paid hours), night (10 PM to 6 AM, within the first 8 h)
+ * and night OT, and by the kind of calendar day each minute is on. The unpaid break is spread evenly across its
+ * block, the same way night time is counted for pay. Each part: the span worked or scheduled and its paid minutes.
+ */
+export function splitHours(parts: { span: Span; paidMin: number; breakMin: number }[], kindOf: (date: string) => DayKind = () => 'regular'): HourSplit {
+  const acc: Partial<Record<DayKind, HourBucket>> = {};
+  let cum = 0;
+  for (const p of [...parts].sort((a, b) => a.span.start - b.span.start)) {
+    const len = Math.round((p.span.end - p.span.start) / MIN);
+    if (len <= 0 || p.paidMin <= 0) continue;
+    const w = p.paidMin / len;
+    let lastDate = '', kind: DayKind = 'regular';
+    for (let m = 0; m < len; m++) {
+      const t = p.span.start + m * MIN;
+      const date = localDate(t);
+      if (date !== lastDate) { kind = kindOf(date); lastDate = date; }
+      const h = new Date(t).getHours();
+      const night = h >= 22 || h < 6;
+      const b = (acc[kind] ??= emptyBucket());
+      // The part of this minute before 8 paid hours is regular; the rest is overtime.
+      const reg = Math.max(0, Math.min(w, 480 - cum));
+      if (night) { b.night += reg; b.nightOt += w - reg; } else { b.regular += reg; b.ot += w - reg; }
+      cum += w;
+    }
+  }
+  const paidMin = parts.reduce((a, p) => a + Math.max(0, p.paidMin), 0);
+  const byKind: Partial<Record<DayKind, HourBucket>> = {};
+  const total = emptyBucket();
+  let biggest: { b: HourBucket; k: keyof HourBucket } | null = null;
+  for (const [k, b] of Object.entries(acc) as [DayKind, HourBucket][]) {
+    const r = { regular: Math.round(b.regular), ot: Math.round(b.ot), night: Math.round(b.night), nightOt: Math.round(b.nightOt) };
+    byKind[k] = r;
+    for (const f of ['regular', 'ot', 'night', 'nightOt'] as const) { total[f] += r[f]; if (!biggest || r[f] > biggest.b[biggest.k]) biggest = { b: r, k: f }; }
+  }
+  // Rounding each part can be a minute off the paid total: the largest part takes the difference.
+  const diff = paidMin - (total.regular + total.ot + total.night + total.nightOt);
+  if (diff && biggest) { biggest.b[biggest.k] += diff; total[biggest.k] += diff; }
+  return { paidMin, breakMin: parts.reduce((a, p) => a + p.breakMin, 0), total, byKind };
+}
+
+/** The hours a rostered day is planned for, before anyone punches in: scheduled time less the unpaid break. */
+export function planSplit(blocks: Span[], r: AttendanceRules, kindOf?: (date: string) => DayKind): HourSplit {
+  return splitHours(blocks.map((b) => { const sched = Math.round((b.end - b.start) / MIN); const brk = breakFor(sched, r); return { span: b, paidMin: Math.max(0, sched - brk), breakMin: brk }; }), kindOf);
+}
+
 /** Works out one person's day from their rostered blocks and their punches. */
-export function computeDay(blocks: Span[], punches: { in: number; out?: number }[], r: AttendanceRules, now = Date.now()): DayResult {
+export function computeDay(blocks: Span[], punches: { in: number; out?: number }[], r: AttendanceRules, now = Date.now(), kindOf?: (date: string) => DayKind): DayResult {
   const results: BlockResult[] = blocks.map((b) => {
     const mine = punches.filter((p) => overlap(b, { start: p.in, end: p.out ?? now }) > 0 || (p.in >= b.start - 3 * 3600_000 && p.in < b.end));
     const scheduled = Math.round((b.end - b.start) / MIN);
@@ -89,7 +142,9 @@ export function computeDay(blocks: Span[], punches: { in: number; out?: number }
   });
   const paidMin = results.reduce((a, x) => a + x.paidMin, 0);
   return {
-    blocks: results, paidMin, regularMin: Math.min(480, paidMin), otMin: Math.max(0, paidMin - 480),
+    blocks: results, paidMin,
+    split: splitHours(results.filter((x) => x.firstIn !== undefined && !x.open).map((x) => ({ span: { start: Math.max(x.start, x.firstIn!), end: Math.min(x.end, x.lastOut!) }, paidMin: x.paidMin, breakMin: x.breakMin })), kindOf),
+    regularMin: Math.min(480, paidMin), otMin: Math.max(0, paidMin - 480),
     nightMin: results.reduce((a, x) => a + x.nightMin, 0),
     chargedLateMin: results.reduce((a, x) => a + x.chargedLateMin, 0),
     undertimeMin: results.reduce((a, x) => a + x.undertimeMin, 0),
