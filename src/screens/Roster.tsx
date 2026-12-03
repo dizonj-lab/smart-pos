@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { clearRosterDay, copyDayTo, copyFourWeeksBack, copyWeekTo, copyWeekToWeek, mondayOf, rosterRange, setRosterDay, type CopyMode } from '../attendance';
+import { clearRosterDay, copyDayTo, copyFourWeeksBack, copyPersonTo, copyWeekTo, copyWeekToWeek, mondayOf, rosterRange, setRosterDay, type CopyMode } from '../attendance';
 import { addDays, db, today, type RosterDay, type User } from '../db';
 import { DEFAULT_SHIFTS, describeShift, fmtTime, lengthMin, toMin } from '../shifts';
 import { Avatar, useSettings, useToast } from '../ui';
+import { roleName as ROLE_LABEL } from '../auth';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const monthDays = (y: number, m: number) => Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => `${y}-${pad(m + 1)}-${pad(i + 1)}`);
@@ -28,6 +29,7 @@ export default function Roster() {
   const byKey = new Map(plans.map((p) => [`${p.day}|${p.userUid}`, p]));
   const [edit, setEdit] = useState<{ user: User; day: string } | null>(null);
   const [copyFrom, setCopyFrom] = useState<string | null>(null);
+  const [copyRow, setCopyRow] = useState<User | null>(null);
   if (!ym) return null;
 
   const month = new Date(ym[0], ym[1], 1).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' });
@@ -57,7 +59,7 @@ export default function Roster() {
           <div style={{ minWidth: 150, textAlign: 'center', fontWeight: 600 }}>{month}</div>
           <button className="btn ghost" style={{ width: 44, padding: 0, border: 0 }} aria-label="Next month" onClick={() => go(1)}>›</button>
         </div>
-        <button className="btn primary" onClick={() => setCopyFrom(base)}>Copy a day or week…</button>
+        <button className="btn primary" onClick={() => setCopyFrom(base)} title="Tap a person's name to copy their row to other staff">Copy a day or week…</button>
         <button className="btn" onClick={copy}>Copy from 4 weeks before</button>
       </div>
       <div className="row small" style={{ flexWrap: 'wrap', gap: 10 }}>
@@ -66,6 +68,7 @@ export default function Roster() {
         <span className="row" style={{ gap: 6 }}><b style={{ padding: '2px 8px', borderRadius: 6, background: '#7048E8', color: '#fff' }}>S</b>Split shift</span>
         <span className="row" style={{ gap: 6 }}><b style={{ padding: '2px 8px', borderRadius: 6, background: 'rgba(255,255,255,.12)' }}>R</b>Rest</span>
         <span className="row" style={{ gap: 6 }}><b style={{ padding: '2px 8px', borderRadius: 6, background: '#E67700', color: '#fff' }}>L</b>Leave</span>
+        <span className="muted" style={{ marginLeft: 'auto' }}>Tap a name to copy that row · tap a date to copy that day or week</span>
       </div>
       <section className="glass scroll" style={{ padding: 12, flex: 1 }}>
         {!users.length && <p className="muted" style={{ textAlign: 'center' }}>No staff yet. Add staff in Settings › Staff and access.</p>}
@@ -74,7 +77,7 @@ export default function Roster() {
             <span />
             {days.map((d) => { const wd = new Date(d + 'T12:00:00').getDay(); return <button key={d} onClick={() => setCopyFrom(d)} title="Copy this day or its week" aria-label={`Copy ${d}`} style={{ background: 'none', border: 0, padding: '2px 0', cursor: 'pointer', textAlign: 'center', fontWeight: 700, fontSize: 12, color: wd === 0 || wd === 6 ? 'var(--a2)' : 'var(--mut)', outline: d === base ? '2px solid var(--a)' : undefined, outlineOffset: -2, borderRadius: 6 }}>{Number(d.slice(8))}<br />{'SMTWTFS'[wd]}</button>; })}
             {users.map((u) => (
-              <RowFrag key={u.id} u={u} days={days} byKey={byKey} short={short} color={color} onEdit={(day) => setEdit({ user: u, day })} />
+              <RowFrag key={u.id} u={u} days={days} byKey={byKey} short={short} color={color} onEdit={(day) => setEdit({ user: u, day })} onCopy={() => setCopyRow(u)} />
             ))}
             <span className="muted" style={{ paddingTop: 6 }}>Working</span>
             {days.map((d) => <span key={d} style={{ textAlign: 'center', fontWeight: 700 }}>{working(d) || ''}</span>)}
@@ -82,16 +85,17 @@ export default function Roster() {
         )}
       </section>
       {warnings.length > 0 && <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>{warnings.map((w) => <span key={w} className="chip warn" style={{ fontSize: 13, padding: '6px 12px' }}>{w}</span>)}</div>}
+      {copyRow && <CopyRowDialog user={copyRow} users={users} month={days} onClose={() => setCopyRow(null)} />}
       {copyFrom && <CopyDialog from={copyFrom} staff={users.length} onClose={() => setCopyFrom(null)} />}
       {edit && <DayEditor user={edit.user} day={edit.day} current={byKey.get(`${edit.day}|${edit.user.uid}`)} onClose={() => setEdit(null)} />}
     </>
   );
 }
 
-function RowFrag({ u, days, byKey, short, color, onEdit }: { u: User; days: string[]; byKey: Map<string, RosterDay>; short: (r?: RosterDay) => string; color: (r?: RosterDay) => string; onEdit: (day: string) => void }) {
+function RowFrag({ u, days, byKey, short, color, onEdit, onCopy }: { u: User; days: string[]; byKey: Map<string, RosterDay>; short: (r?: RosterDay) => string; color: (r?: RosterDay) => string; onEdit: (day: string) => void; onCopy: () => void }) {
   return (
     <>
-      <span className="row" style={{ gap: 8, minWidth: 0 }}><Avatar name={u.name} photo={u.photo} size={28} /><strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</strong></span>
+      <button className="row" onClick={onCopy} title={`Copy ${u.name}'s schedule to other staff`} aria-label={`Copy ${u.name}'s schedule to other staff`} style={{ gap: 8, minWidth: 0, background: 'none', border: 0, padding: 0, color: 'inherit', cursor: 'pointer', textAlign: 'left' }}><Avatar name={u.name} photo={u.photo} size={28} /><strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</strong><span aria-hidden="true" className="muted" style={{ marginLeft: 'auto', fontSize: 14 }}>⧉</span></button>
       {days.map((d) => {
         const r = byKey.get(`${d}|${u.uid}`);
         return (
@@ -215,6 +219,62 @@ function CopyDialog({ from: start, staff, onClose }: { from: string; staff: numb
         <div className="row">
           <button className="btn grow" onClick={onClose}>Cancel</button>
           <button className="btn primary grow" disabled={what === 'day' ? !dayTargets.length : !weekOk} onClick={run}>Copy</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Copy one person's row (their days in a date range) onto other staff, e.g. the next rows down. */
+function CopyRowDialog({ user, users, month, onClose }: { user: User; users: User[]; month: string[]; onClose: () => void }) {
+  const toast = useToast();
+  const others = users.filter((u) => u.uid !== user.uid);
+  const idx = users.findIndex((u) => u.uid === user.uid);
+  const [to, setTo] = useState<Set<string>>(() => new Set(users[idx + 1] ? [users[idx + 1].uid!] : []));
+  const [from, setFrom] = useState(month[0]);
+  const [until, setUntil] = useState(month[month.length - 1]);
+  const [mode, setMode] = useState<CopyMode>('fill');
+  const days = (() => { const out: string[] = []; for (let d = from; d <= until && out.length < 93; d = addDays(d, 1)) out.push(d); return out; })();
+  const flip = (uid: string) => setTo((cur) => { const n = new Set(cur); if (n.has(uid)) n.delete(uid); else n.add(uid); return n; });
+  const sameRole = others.filter((u) => u.role === user.role).map((u) => u.uid!);
+  const below = (n: number) => users.slice(idx + 1, idx + 1 + n).map((u) => u.uid!);
+  const run = async () => {
+    const r = await copyPersonTo(user.uid!, [...to], days, mode);
+    toast({ text: `Copied ${r.copied} day${r.copied === 1 ? '' : 's'} to ${to.size} ${to.size === 1 ? 'person' : 'people'}${r.kept ? `, kept ${r.kept} already set` : ''}${r.cleared ? `, cleared ${r.cleared}` : ''}. Check and adjust.` });
+    onClose();
+  };
+  const pick = (on: boolean) => ({ textAlign: 'left' as const, padding: '10px 12px', borderRadius: 14, background: on ? 'var(--chipbg)' : 'var(--tile)', border: '1px solid ' + (on ? 'var(--a)' : 'var(--line)') });
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-label={`Copy ${user.name}'s schedule`}>
+      <div className="glass" style={{ width: 600, maxHeight: 'calc(100vh - 32px)', overflow: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="row" style={{ gap: 12 }}><Avatar name={user.name} photo={user.photo} size={48} /><div className="grow"><h2 style={{ fontSize: 22 }}>Copy {user.name.split(' ')[0]}'s schedule</h2><div className="muted small">Their shifts, rest days and leave go to the people you pick</div></div></div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <label className="f">From<input className="fld" type="date" value={from} onChange={(e) => { if (!e.target.value) return; setFrom(e.target.value); if (until < e.target.value) setUntil(e.target.value); }} /></label>
+          <label className="f">To<input className="fld" type="date" min={from} value={until} onChange={(e) => e.target.value && setUntil(e.target.value)} /></label>
+        </div>
+        <strong>Copy to</strong>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          {idx + 1 < users.length && <button className="pill" onClick={() => setTo(new Set(below(1)))}>The next row</button>}
+          {idx + 2 < users.length && <button className="pill" onClick={() => setTo(new Set(below(3)))}>The next 3 rows</button>}
+          {sameRole.length > 0 && <button className="pill" onClick={() => setTo(new Set(sameRole))}>Everyone in {ROLE_LABEL(user.role)}</button>}
+          <button className="pill" onClick={() => setTo(new Set())}>Clear</button>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 6, maxHeight: 220, overflow: 'auto' }}>
+          {others.map((u) => (
+            <button key={u.uid} aria-pressed={to.has(u.uid!)} onClick={() => flip(u.uid!)} className="row" style={{ ...pick(to.has(u.uid!)), gap: 8, padding: '6px 10px' }}>
+              <Avatar name={u.name} photo={u.photo} size={26} /><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</span>
+            </button>
+          ))}
+        </div>
+        <strong>Days they already have a plan</strong>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <button aria-pressed={mode === 'fill'} style={pick(mode === 'fill')} onClick={() => setMode('fill')}><strong>Keep them</strong><div className="muted small">Only fill empty days</div></button>
+          <button aria-pressed={mode === 'replace'} style={pick(mode === 'replace')} onClick={() => setMode('replace')}><strong>Replace them</strong><div className="muted small">Make them the same as {user.name.split(' ')[0]}</div></button>
+        </div>
+        <p style={{ margin: 0, fontWeight: 600 }}>{to.size ? `Copy ${user.name.split(' ')[0]}'s ${days.length} day${days.length === 1 ? '' : 's'} (${nice(from)} to ${nice(until)}) to ${to.size} ${to.size === 1 ? 'person' : 'people'}.` : 'Pick who to copy to.'}</p>
+        <div className="row">
+          <button className="btn grow" onClick={onClose}>Cancel</button>
+          <button className="btn primary grow" disabled={!to.size || !days.length} onClick={run}>Copy</button>
         </div>
       </div>
     </div>

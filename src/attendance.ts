@@ -139,6 +139,28 @@ export function copyWeekToWeek(weekFrom: string, weekTo: string, mode?: CopyMode
   return copyRosterDays(Array.from({ length: 7 }, (_, i) => [addDays(weekFrom, i), addDays(weekTo, i)] as [string, string]), mode);
 }
 
+/**
+ * One person's roster on the given days, copied to other people (current staff only).
+ * 'fill' keeps days the others already have; 'replace' makes their days match exactly (clearing where the source has none).
+ */
+export async function copyPersonTo(fromUid: string, toUids: string[], days: string[], mode: CopyMode = 'fill'): Promise<CopyResult> {
+  const active = new Set((await db.users.filter((u) => u.active).toArray()).map((u) => u.uid!));
+  const res: CopyResult = { copied: 0, kept: 0, cleared: 0 };
+  const targets = toUids.filter((u) => u !== fromUid && active.has(u));
+  await db.transaction('rw', db.roster, async () => {
+    for (const day of days) {
+      const src = await db.roster.where('uid').equals(`roster:${day}:${fromUid}`).first();
+      for (const uid of targets) {
+        const cur = await db.roster.where('uid').equals(`roster:${day}:${uid}`).first();
+        if (cur && mode === 'fill') { if (src) res.kept++; continue; }
+        if (src) { await setRosterDay(day, uid, src.kind, src.blocks.map((b) => ({ ...b }))); res.copied++; }
+        else if (cur && mode === 'replace') { await clearRosterDay(day, uid); res.cleared++; }
+      }
+    }
+  });
+  return res;
+}
+
 /** Monday of the week a day falls in. */
 export function mondayOf(day: string) {
   const [y, m, d] = day.split('-').map(Number);
