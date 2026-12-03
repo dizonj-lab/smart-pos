@@ -7,7 +7,6 @@ import { toCentavos, useItems, useStock, useToast, useUser } from '../ui';
 import { can } from '../auth';
 import { OPTION_NAMES, splitOption, withOption, type DishOption } from '../options';
 import { applyUtakInventory } from '../inventoryImport';
-import { applyUtakSales, type SalesImportResult } from '../salesImport';
 
 type OptFilter = 'all' | DishOption | 'none';
 /** A dish sold two ways shows its option (Ala Carte or Combo) as a chip; the filter shows one kind at a time. */
@@ -48,62 +47,6 @@ function UtakImport() {
   );
 }
 
-/**
- * Load utak sales history (the Transactions Details exports, plus a Transactions export for days without details).
- * Choose all the files at once. Each utak sale is added once; loading the same files again adds nothing.
- */
-function UtakSalesImport() {
-  const toast = useToast();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [res, setRes] = useState<SalesImportResult | null>(null);
-  return (
-    <>
-      <label className="btn" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer', opacity: busy ? 0.6 : 1 }} title="Choose the Transactions and Transactions Details CSVs exported from utak.io (all at once)">
-        {busy ?? 'Load utak sales (CSV)'}
-        <input type="file" accept=".csv,text/csv" multiple style={{ display: 'none' }} disabled={!!busy} onChange={async (e) => {
-          const files = [...(e.target.files ?? [])]; e.target.value = ''; if (!files.length) return;
-          setBusy('Reading files…');
-          try {
-            const texts = await Promise.all(files.map((f) => f.text()));
-            const r = await applyUtakSales(texts, (done, total) => setBusy(`Saving ${done.toLocaleString()} of ${total.toLocaleString()}…`));
-            setRes(r);
-          } catch (err) { toast({ text: (err as Error).message, bad: true }); }
-          setBusy(null);
-        }} />
-      </label>
-      {res && (
-        <div className="overlay" role="dialog" aria-modal="true" aria-label="utak sales loaded">
-          <div className="glass scroll" style={{ width: 520, maxHeight: '85vh', padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <h2 style={{ fontSize: 22 }}>utak sales loaded</h2>
-            <p style={{ margin: 0 }}>
-              <b>{res.added.toLocaleString()}</b> sales added{res.from ? <> for business days {res.from} to {res.to}</> : null}, {peso(res.gross)} in all.
-              {res.already ? <> {res.already.toLocaleString()} were already here and were skipped.</> : null}
-            </p>
-            <p className="muted small" style={{ margin: 0 }}>
-              {res.refunded ? `${res.refunded} sales fully refunded in utak are kept as void. ` : ''}
-              {res.withoutItems ? `${res.withoutItems} sales came from a Transactions export without item details: they have the total and payment only. ` : ''}
-              Stock counts are not changed by old sales.
-            </p>
-            <h3 style={{ fontSize: 16, margin: '6px 0 0' }}>Cashiers</h3>
-            <table><tbody>
-              {res.cashiers.map((c) => (
-                <tr key={c.name}><td>{c.name}</td><td className="num">{c.sales.toLocaleString()} sale{c.sales === 1 ? '' : 's'}</td>
-                  <td>{c.staff ? <span className="chip ok">Linked to {c.staff}</span> : <span className="chip">Not in staff list</span>}</td></tr>
-              ))}
-            </tbody></table>
-            {res.cashiers.some((c) => !c.staff) && <p className="muted small" style={{ margin: 0 }}>Sales by a cashier not in Settings keep their utak name. Add the person in Settings and load the files again to link new sales.</p>}
-            {res.newItems.length > 0 && (<>
-              <h3 style={{ fontSize: 16, margin: '6px 0 0' }}>{res.newItems.length} items not in inventory</h3>
-              <p className="muted small" style={{ margin: 0 }}>Added as hidden items so their sales still count. Rename or merge them in Items and prices.</p>
-              <div className="small">{res.newItems.map((n) => `${n.name} (${n.lines})`).join(' · ')}</div>
-            </>)}
-            <button className="btn primary" onClick={() => setRes(null)}>Done</button>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
 
 type View = 'stock' | 'items';
 
@@ -130,7 +73,6 @@ export default function Inventory() {
 }
 
 function Stock({ readOnly }: { readOnly: boolean }) {
-  const user = useUser();
   const [q, setQ] = useState('');
   const [opt, setOpt] = useState<OptFilter>('all');
   const items = useItems().filter((i) => i.trackStock && i.active && optOk(opt, i.name) && (i.name + ' ' + i.category).toLowerCase().includes(q.toLowerCase()));
@@ -165,7 +107,6 @@ function Stock({ readOnly }: { readOnly: boolean }) {
         <div className="row" style={{ gap: 8 }}>
           <input className="fld grow" placeholder="Search items or category" aria-label="Search stock" value={q} onChange={(e) => setQ(e.target.value)} />
           {!readOnly && <UtakImport />}
-          {can(user, 'settings') && <UtakSalesImport />}
         </div>
         <OptionFilter value={opt} onChange={setOpt} />
         <table>

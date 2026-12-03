@@ -122,6 +122,7 @@ export interface SalesImportResult {
   cashiers: { name: string; staff?: string; sales: number }[]; // utak cashier -> the staff member here it was linked to
   newItems: { name: string; lines: number }[]; // utak items with no match in inventory, added as hidden items
   badRows: number;
+  relinked: number; // sales loaded earlier under a utak name, now linked to a staff member added since
 }
 
 /** Links a utak cashier name to staff here: same name, or same first name when only one person has it. */
@@ -152,7 +153,7 @@ export async function applyUtakSales(csvs: string[], onProgress?: (done: number,
   const { startHour, closeHour } = businessHours(s.shifts ?? DEFAULT_SHIFTS, s.dayStartsWith);
   const vatRate = vatRateOf(s.vatMode, s.customPct);
   const staff = (await db.users.toArray()).filter((u) => u.active !== false);
-  const res: SalesImportResult = { added: 0, already: 0, withoutItems: 0, refunded: 0, gross: 0, cashiers: [], newItems: [], badRows };
+  const res: SalesImportResult = { added: 0, already: 0, withoutItems: 0, refunded: 0, gross: 0, cashiers: [], newItems: [], badRows, relinked: 0 };
   const cashierMap = new Map<string, { name: string; staff?: string; sales: number }>();
   const newItems = new Map<string, { name: string; lines: number }>();
 
@@ -230,6 +231,11 @@ export async function applyUtakSales(csvs: string[], onProgress?: (done: number,
   if (txs.length) {
     res.from = businessDayOf(new Date(txs[0].at), startHour, closeHour);
     res.to = businessDayOf(new Date(txs[txs.length - 1].at), startHour, closeHour);
+  }
+  // Sales loaded before the cashier was in Settings kept the utak name: link them now.
+  const relink = new Map([...cashierMap.entries()].filter(([raw, c]) => raw && c.staff && c.staff !== raw).map(([raw, c]) => [raw, c.staff!]));
+  if (relink.size && res.already) {
+    res.relinked = await db.sales.where('uid').startsWith('utak:sale:').filter((x) => !!x.by && relink.has(x.by)).modify((x) => { x.by = relink.get(x.by!); });
   }
   res.cashiers = [...cashierMap.values()].sort((a, b) => b.sales - a.sales);
   res.newItems = [...newItems.values()].sort((a, b) => b.lines - a.lines);
