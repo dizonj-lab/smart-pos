@@ -70,7 +70,7 @@ export function chargeLate(lateMin: number, r: AttendanceRules) {
 }
 
 export interface HourBucket { regular: number; ot: number; night: number; nightOt: number }
-export interface HourSplit { paidMin: number; breakMin: number; total: HourBucket; byKind: Partial<Record<DayKind, HourBucket>> }
+export interface HourSplit { paidMin: number; breakMin: number; total: HourBucket; byKind: Partial<Record<DayKind, HourBucket>> & Record<string, HourBucket | undefined> }
 const emptyBucket = (): HourBucket => ({ regular: 0, ot: 0, night: 0, nightOt: 0 });
 const localDate = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -79,14 +79,14 @@ const localDate = (t: number) => { const d = new Date(t); return `${d.getFullYea
  * and night OT, and by the kind of calendar day each minute is on. The unpaid break is spread evenly across its
  * block, the same way night time is counted for pay. Each part: the span worked or scheduled and its paid minutes.
  */
-export function splitHours(parts: { span: Span; paidMin: number; breakMin: number }[], kindOf: (date: string) => DayKind = () => 'regular'): HourSplit {
-  const acc: Partial<Record<DayKind, HourBucket>> = {};
+export function splitHours(parts: { span: Span; paidMin: number; breakMin: number }[], kindOf: (date: string) => string = () => 'regular'): HourSplit {
+  const acc: Record<string, HourBucket> = {};
   let cum = 0;
   for (const p of [...parts].sort((a, b) => a.span.start - b.span.start)) {
     const len = Math.round((p.span.end - p.span.start) / MIN);
     if (len <= 0 || p.paidMin <= 0) continue;
     const w = p.paidMin / len;
-    let lastDate = '', kind: DayKind = 'regular';
+    let lastDate = '', kind = 'regular';
     for (let m = 0; m < len; m++) {
       const t = p.span.start + m * MIN;
       const date = localDate(t);
@@ -101,10 +101,10 @@ export function splitHours(parts: { span: Span; paidMin: number; breakMin: numbe
     }
   }
   const paidMin = parts.reduce((a, p) => a + Math.max(0, p.paidMin), 0);
-  const byKind: Partial<Record<DayKind, HourBucket>> = {};
+  const byKind: Record<string, HourBucket> = {};
   const total = emptyBucket();
   let biggest: { b: HourBucket; k: keyof HourBucket } | null = null;
-  for (const [k, b] of Object.entries(acc) as [DayKind, HourBucket][]) {
+  for (const [k, b] of Object.entries(acc)) {
     const r = { regular: Math.round(b.regular), ot: Math.round(b.ot), night: Math.round(b.night), nightOt: Math.round(b.nightOt) };
     byKind[k] = r;
     for (const f of ['regular', 'ot', 'night', 'nightOt'] as const) { total[f] += r[f]; if (!biggest || r[f] > biggest.b[biggest.k]) biggest = { b: r, k: f }; }
@@ -113,6 +113,12 @@ export function splitHours(parts: { span: Span; paidMin: number; breakMin: numbe
   const diff = paidMin - (total.regular + total.ot + total.night + total.nightOt);
   if (diff && biggest) { biggest.b[biggest.k] += diff; total[biggest.k] += diff; }
   return { paidMin, breakMin: parts.reduce((a, p) => a + p.breakMin, 0), total, byKind };
+}
+
+/** The worked part of each finished block, with its paid minutes: what splitHours and pay work from. */
+export function workedParts(blocks: BlockResult[]) {
+  return blocks.filter((x) => x.firstIn !== undefined && !x.open && x.paidMin > 0)
+    .map((x) => ({ span: { start: Math.max(x.start, x.firstIn!), end: Math.min(x.end, x.lastOut!) }, paidMin: x.paidMin, breakMin: x.breakMin }));
 }
 
 /** The hours a rostered day is planned for, before anyone punches in: scheduled time less the unpaid break. */
@@ -143,7 +149,7 @@ export function computeDay(blocks: Span[], punches: { in: number; out?: number }
   const paidMin = results.reduce((a, x) => a + x.paidMin, 0);
   return {
     blocks: results, paidMin,
-    split: splitHours(results.filter((x) => x.firstIn !== undefined && !x.open).map((x) => ({ span: { start: Math.max(x.start, x.firstIn!), end: Math.min(x.end, x.lastOut!) }, paidMin: x.paidMin, breakMin: x.breakMin })), kindOf),
+    split: splitHours(workedParts(results), kindOf),
     regularMin: Math.min(480, paidMin), otMin: Math.max(0, paidMin - 480),
     nightMin: results.reduce((a, x) => a + x.nightMin, 0),
     chargedLateMin: results.reduce((a, x) => a + x.chargedLateMin, 0),
@@ -151,6 +157,15 @@ export function computeDay(blocks: Span[], punches: { in: number; out?: number }
     absent: results.length > 0 && results.every((x) => x.absent),
     offRoster: !blocks.length && punches.length > 0,
   };
+}
+
+/** A time with "+1" when it falls on the day after `from` (a shift that runs past midnight), "+2" two days on. */
+export function timePlus(ms: number, from: number): string {
+  const t = new Date(ms).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+  const a = new Date(from); a.setHours(0, 0, 0, 0);
+  const b = new Date(ms); b.setHours(0, 0, 0, 0);
+  const n = Math.round((b.getTime() - a.getTime()) / 86_400_000);
+  return n > 0 ? `${t} +${n}` : t;
 }
 
 /** Pay periods: the 1st to the 15th, and the 16th to the end of the month. */

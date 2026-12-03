@@ -4,8 +4,8 @@ import { ROLE_NAMES, setAccess, signIn, tabsFor } from './auth';
 import { db, type User } from './db';
 import Lock, { useTerminal } from './screens/Lock';
 import type { Intent } from './terminal';
-import Roster from './screens/Roster';
-import AttendanceTab, { AttendanceKiosk } from './screens/Attendance';
+import Staff from './screens/Staff';
+import { AttendanceKiosk } from './screens/Attendance';
 import Register from './screens/Register';
 import Inventory from './screens/Inventory';
 import Sales from './screens/Sales';
@@ -32,8 +32,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'ask', label: 'Ask', icon: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.4M12 15h.01' },
   { id: 'report', label: 'Report', icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5' },
   { id: 'shift', label: 'Shift', icon: 'M2 6h20v12H2zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z' },
-  { id: 'attendance', label: 'Attendance', icon: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z' },
-  { id: 'roster', label: 'Roster', icon: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4M7 14h3M7 17h3M14 14h3' },
+  { id: 'attendance', label: 'Staff', icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75' },
   { id: 'help', label: 'Help', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01' },
   { id: 'settings', label: 'Settings', icon: 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6' },
 ];
@@ -81,7 +80,7 @@ export default function App() {
   // Ask is not a page in the left panel any more: it floats at the lower right on every page (see AskFloat).
   // An outlet register tablet is for cashiering: only the counter pages show there (Settings stays for supervisors).
   const REGISTER_PAGES: Tab[] = ['register', 'sales', 'shift', 'menu', 'help', 'settings'];
-  const tabs = user ? TABS.filter((t) => t.id !== 'ask' && (t.id === 'help' || tabsFor(user.role).includes(t.id)) && (term.job !== 'register' || REGISTER_PAGES.includes(t.id))) : [];
+  const tabs = user ? TABS.filter((t) => t.id !== 'ask' && (t.id === 'help' || tabsFor(user.role).includes(t.id) || (t.id === 'attendance' && tabsFor(user.role).includes('roster'))) && (term.job !== 'register' || REGISTER_PAGES.includes(t.id))) : [];
   // If a supervisor takes a page away from this role while it is open, move to one they still have.
   useEffect(() => { if (user && tabs.length && !tabs.some((t) => t.id === tab)) setTab(tabs[0].id); }, [user, tabs.map((t) => t.id).join(), tab]);
   if (kiosk) {
@@ -134,8 +133,7 @@ export default function App() {
           {tab === 'inventory' && <Inventory />}
           {tab === 'sales' && <Sales />}
           {tab === 'report' && <Report />}
-          {tab === 'attendance' && <AttendanceTab />}
-          {tab === 'roster' && <Roster />}
+          {(tab === 'attendance' || tab === 'roster') && <Staff start={tab === 'roster' ? 'roster' : undefined} />}
           {tab === 'settings' && <SettingsScreen />}
           {tab === 'help' && <Help />}
         </div>

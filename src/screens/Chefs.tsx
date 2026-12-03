@@ -72,7 +72,7 @@ export function MenuChefs({ day, menu, canEdit }: { day: string; menu?: DayMenu;
           <Avatar name={u.name} photo={u.photo} size={22} />{u.name}
         </button>
       ))}
-      {edit && !chefs.length && <span className="muted small">Add chefs in Settings › Staff and access (group Kitchen) first.</span>}
+      {edit && !chefs.length && <span className="muted small">Add chefs in Staff › People and pay (group Kitchen) first.</span>}
       {canEdit && <button className="btn ghost" style={{ height: 34 }} onClick={() => setEdit(!edit)}>{edit ? 'Done' : 'Change'}</button>}
     </div>
   );

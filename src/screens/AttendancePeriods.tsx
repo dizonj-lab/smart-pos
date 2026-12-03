@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { decideFix, periodCsv, periodRows, requestFix } from '../attendance';
 import { db, today, type Attendance, type RosterDay, type User } from '../db';
-import { periodOf, previousPeriod, type DayResult } from '../timecalc';
+import { periodOf, previousPeriod, timePlus, type DayResult } from '../timecalc';
 import { useToast } from '../ui';
 
 type Row = { day: string; plan?: RosterDay; recs: Attendance[]; result: DayResult; holiday?: import('../holidays').Holiday };
@@ -80,8 +80,8 @@ export function MyPeriods({ user }: { user: User }) {
           return (
             <div key={r.day} className="row" style={{ background: 'var(--tile)', borderRadius: 16, padding: '10px 14px', fontSize: 17, gap: 14, flexWrap: 'wrap' }}>
               <span style={{ width: 120, fontWeight: 700 }}>{dayLabel(r.day)}</span>
-              <span style={{ width: 190 }} className="muted">{!r.plan ? 'Not rostered' : r.plan.kind !== 'work' ? (r.plan.kind === 'rest' ? 'Rest day' : 'Leave') : r.result.blocks.map((b) => `${time(b.start)}–${time(b.end)}`).join(', ')}</span>
-              <span className="grow">{r.recs.length ? r.recs.map((x) => `${time(x.in)} → ${x.out ? time(x.out) : '…'}`).join(', ') : r.result.absent ? <span className="chip warn">Absent</span> : ''}
+              <span style={{ width: 190 }} className="muted">{!r.plan ? 'Not rostered' : r.plan.kind !== 'work' ? (r.plan.kind === 'rest' ? 'Rest day' : 'Leave') : r.result.blocks.map((b) => `${time(b.start)}–${timePlus(b.end, b.start)}`).join(', ')}</span>
+              <span className="grow">{r.recs.length ? r.recs.map((x) => `${time(x.in)} → ${x.out ? timePlus(x.out, x.in) : '…'}`).join(', ') : r.result.absent ? <span className="chip warn">Absent</span> : ''}
                 {r.result.chargedLateMin > 0 && <span className="chip warn" style={{ marginLeft: 6 }}>late {r.result.chargedLateMin}m</span>}
                 {r.result.undertimeMin > 0 && <span className="chip warn" style={{ marginLeft: 6 }}>under {r.result.undertimeMin}m</span>}
                 {r.result.otMin > 0 && <span className="chip ok" style={{ marginLeft: 6 }}>OT {hm(r.result.otMin)}</span>}
@@ -154,8 +154,8 @@ export function FixInbox() {
             <strong style={{ width: 120 }}>{f.name}</strong>
             <span style={{ width: 110 }}>{dayLabel(f.day)}</span>
             <span className="grow">
-              {r ? `Recorded ${time(r.in)} → ${r.out ? time(r.out) : 'no out'}` : 'No punch recorded'}
-              {' · wants '}{f.wantIn !== undefined ? `in ${time(f.wantIn)}` : ''}{f.wantIn !== undefined && f.wantOut !== undefined ? ', ' : ''}{f.wantOut !== undefined ? `out ${time(f.wantOut)}` : ''}
+              {r ? `Recorded ${time(r.in)} → ${r.out ? timePlus(r.out, r.in) : 'no out'}` : 'No punch recorded'}
+              {' · wants '}{f.wantIn !== undefined ? `in ${time(f.wantIn)}` : ''}{f.wantIn !== undefined && f.wantOut !== undefined ? ', ' : ''}{f.wantOut !== undefined ? `out ${timePlus(f.wantOut, f.wantIn ?? r?.in ?? f.wantOut)}` : ''}
               <div className="muted small">“{f.reason}”</div>
             </span>
             <button className="btn" style={{ height: 40 }} onClick={() => go(f.id!, false)}>Decline</button>

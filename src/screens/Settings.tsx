@@ -23,11 +23,10 @@ import { qrSvg } from '../qr';
 import { DEFAULT_SYNC, getSyncConfig, getSyncStatus, setSyncConfig, syncNow } from '../sync';
 import { loadSlm, removeSlm, SLM_SIZE } from '../slm';
 import { useSlm } from './Help';
-import { AttendanceRulesPanel } from './AttendanceSettings';
 import { ACCENTS, applyTheme, FONTS, loadTheme, TEXT_SIZES, WEIGHTS, type Look } from '../theme';
 
-type SettingsTab = 'outlet' | 'staff' | 'principals' | 'migrate' | 'device';
-const SETTINGS_TABS: [SettingsTab, string][] = [['outlet', 'Outlet, shifts and checkout'], ['staff', 'Staff and access'], ['principals', 'Principals'], ['migrate', 'Data migration'], ['device', 'Sync, look and this app']];
+type SettingsTab = 'outlet' | 'principals' | 'migrate' | 'device';
+const SETTINGS_TABS: [SettingsTab, string][] = [['outlet', 'Outlet, shifts and checkout'], ['principals', 'Principals'], ['migrate', 'Data migration'], ['device', 'Sync, look and this app']];
 
 export default function SettingsScreen() {
   const s = useSettings();
@@ -36,7 +35,7 @@ export default function SettingsScreen() {
   const [theme, setTheme] = useState(loadTheme);
   const setLook = (patch: Partial<typeof theme>) => { const t = { ...theme, ...patch }; setTheme(t); applyTheme(t); };
   const save = (patch: Partial<typeof s>) => db.settings.put({ ...s, ...patch });
-  const [tab, setTab] = useState<SettingsTab>(() => { try { return (localStorage.getItem('smartpos.settingsTab') as SettingsTab) || 'outlet'; } catch { return 'outlet'; } });
+  const [tab, setTab] = useState<SettingsTab>(() => { try { const t = localStorage.getItem('smartpos.settingsTab') as SettingsTab; return SETTINGS_TABS.some(([k]) => k === t) ? t : 'outlet'; } catch { return 'outlet'; } });
   const pickTab = (t: SettingsTab) => { setTab(t); try { localStorage.setItem('smartpos.settingsTab', t); } catch { /* private mode */ } };
 
   return (
@@ -58,7 +57,6 @@ export default function SettingsScreen() {
           {s.vatMode === 'custom' && <label className="f">Custom rate (%)<input className="fld" inputMode="decimal" value={s.customPct} onChange={(e) => save({ customPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} /></label>}
         </section>
         <ShiftsPanel />
-        <HolidaysPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Closing the drawer</h2>
           <label className="row" style={{ gap: 10 }}><input type="checkbox" style={{ width: 24, height: 24 }} checked={s.blindCount ?? true} onChange={(e) => save({ blindCount: e.target.checked })} />
@@ -69,13 +67,6 @@ export default function SettingsScreen() {
         <QrPanel />
         <ReceiptPanel />
         <WebOrdersPanel />
-      </div>
-      )}
-      {tab === 'staff' && (
-      <div className="scroll" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start', flex: 1, minHeight: 0 }}>
-        <UsersPanel />
-        <AccessPanel />
-        <AttendanceRulesPanel />
       </div>
       )}
       {tab === 'principals' && (
@@ -167,7 +158,7 @@ function ThisTabletPanel() {
           ))}
         </div>
       </div>
-      {t.job === 'commissary' && !allowedHere && <p className="small" style={{ margin: 0, color: 'var(--warn)' }}>Time in is locked to other tablets. Allow this one under Staff and access, Attendance rules.</p>}
+      {t.job === 'commissary' && !allowedHere && <p className="small" style={{ margin: 0, color: 'var(--warn)' }}>Time in is locked to other tablets. Allow this one in Staff › Rules and holidays, Attendance rules.</p>}
       <label className="f">Name on the sign-in screen<input className="fld" placeholder={t.job === 'register' ? 'e.g. Counter 1' : t.job === 'commissary' ? 'e.g. Commissary' : 'e.g. Office'} defaultValue={t.name} onBlur={(e) => saveTerminal({ ...terminal(), name: e.target.value.trim() })} /></label>
       <div className="f"><span>Sign-in background</span>
         <div className="row" style={{ gap: 10, alignItems: 'center' }}>
@@ -220,7 +211,7 @@ function SyncPanel() {
 }
 
 /** Staff and their PINs. Synced, so every tablet of the outlet knows the same people. */
-function UsersPanel() {
+export function UsersPanel() {
   const toast = useToast();
   const me = useUser();
   const s = useSettings();
@@ -320,7 +311,7 @@ const PERM_ROWS: [Perm, string][] = [
  * actions each one has. Saved in the synced settings, so every tablet follows. The supervisor group always
  * keeps everything, so nobody can lock the outlet out of Settings.
  */
-function AccessPanel() {
+export function AccessPanel() {
   const s = useSettings();
   const toast = useToast();
   const users = useLiveQuery(() => db.users.toArray(), []) ?? [];
@@ -746,7 +737,7 @@ function DemoPanel() {
 }
 
 /** Regular and special holidays: preloaded with the usual Philippine list, editable each year. */
-function HolidaysPanel() {
+export function HolidaysPanel() {
   const s = useSettings();
   const list = s.holidays ?? PH_HOLIDAYS;
   const years = [...new Set([...list.map((h) => h.date.slice(0, 4)), String(new Date().getFullYear())])].sort();

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { can, checkPin, lockedFor } from '../auth';
 import { fixTime, hoursText, isForgotten, minutes, openRecord, punch, punchAllowed, records, scheduleNote, toCsv, weekStart, type Punch } from '../attendance';
+import { timePlus } from '../timecalc';
 import { FixInbox, MyPeriods, TeamPeriod } from './AttendancePeriods';
 import { kioskText, PerformanceView, TodayBoard, useBoard } from './AttendanceBoard';
 
@@ -215,7 +216,7 @@ function TeamAttendance() {
                   <td><strong>{r.name}</strong>{r.fixedBy && <div className="muted small">fixed by {r.fixedBy}</div>}</td>
                   <td>{date(r.in)}</td>
                   <td>{time(r.in)}</td>
-                  <td>{r.out ? time(r.out) : isForgotten(r) ? <span className="chip warn">Forgot to time out</span> : <span className="chip ok">Working</span>}</td>
+                  <td>{r.out ? timePlus(r.out, r.in) : isForgotten(r) ? <span className="chip warn">Forgot to time out</span> : <span className="chip ok">Working</span>}</td>
                   <td className="num">{r.out ? hoursText(minutes(r)) : ''}</td>
                   <td className="num">{!r.out && <button className="btn" style={{ height: 40 }} onClick={() => startFix(r)}>Set time out</button>}</td>
                 </tr>

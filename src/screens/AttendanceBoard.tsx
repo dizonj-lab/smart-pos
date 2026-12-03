@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { rulesOf, teamPerformance, todayBoard } from '../attendance';
 import type { Attendance, RosterDay, User } from '../db';
-import type { LiveState, Performance } from '../timecalc';
+import { timePlus, type LiveState, type Performance } from '../timecalc';
 import { Avatar, useSettings } from '../ui';
 import { hm, PeriodPicker, useLastChange, usePeriod } from './AttendancePeriods';
 
@@ -89,7 +89,7 @@ export function TodayBoard({ onSetOut }: { onSetOut: (r: Attendance) => void }) 
         </section>
       )}
       <section className="glass scroll" style={{ padding: 12, flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {!rows.length && <p className="muted" style={{ textAlign: 'center' }}>No staff yet. Add staff in Settings › Staff and access.</p>}
+        {!rows.length && <p className="muted" style={{ textAlign: 'center' }}>No staff yet. Add staff in Staff › People and pay.</p>}
         {rows.map(({ user, plan, state, recs }) => {
           const t = stateText(state, grace);
           return (
@@ -98,7 +98,7 @@ export function TodayBoard({ onSetOut }: { onSetOut: (r: Attendance) => void }) 
               <strong style={{ width: 150 }}>{user.name}</strong>
               <span className="muted" style={{ width: 200 }}>{plan?.kind === 'work' ? plan.blocks.map((x) => `${x.start}–${x.end}`).join(', ') : plan?.kind === 'rest' ? 'Rest day' : plan?.kind === 'leave' ? 'Leave' : 'Not rostered'}</span>
               <span className="grow" style={{ fontWeight: 600, color: toneColor[t.tone] }}>{t.text}</span>
-              <span className="muted small">{recs.map((x) => `${time(x.in)} → ${x.out ? time(x.out) : '…'}`).join(', ')}</span>
+              <span className="muted small">{recs.map((x) => `${time(x.in)} → ${x.out ? timePlus(x.out, x.in) : '…'}`).join(', ')}</span>
             </div>
           );
         })}
