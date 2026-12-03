@@ -134,6 +134,11 @@ export function copyWeekTo(weekFrom: string, weeks: number, mode?: CopyMode) {
   return copyRosterDays(pairs, mode);
 }
 
+/** The 7 days starting at weekFrom to the 7 days starting at weekTo (any week, e.g. one picked on a calendar). */
+export function copyWeekToWeek(weekFrom: string, weekTo: string, mode?: CopyMode) {
+  return copyRosterDays(Array.from({ length: 7 }, (_, i) => [addDays(weekFrom, i), addDays(weekTo, i)] as [string, string]), mode);
+}
+
 /** Monday of the week a day falls in. */
 export function mondayOf(day: string) {
   const [y, m, d] = day.split('-').map(Number);
