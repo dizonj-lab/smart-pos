@@ -6,6 +6,9 @@ import { Backdrop } from './Backdrop';
 import { db, type User } from '../db';
 import { getSyncStatus, syncNow } from '../sync';
 import { Avatar, useSettings, useToast } from '../ui';
+import { isForgotten, punch, punchAllowed, scheduleNote, type Punch } from '../attendance';
+import { useBoard } from './AttendanceBoard';
+import { PunchResult, TileState } from './Attendance';
 
 /** This tablet's job (Settings > This tablet), kept up to date when a supervisor changes it. */
 export function useTerminal() {
@@ -42,7 +45,7 @@ export function PinPad({ value, onChange, onEnter, label = 'PIN' }: { value: str
 }
 
 /** Shown when nobody is signed in: pick your name, enter your PIN. On a brand-new outlet, create the first supervisor. */
-export default function Lock({ onSignIn: signIn, onAttendance }: { onSignIn: (u: User, intent?: Intent) => void; onAttendance?: () => void }) {
+export default function Lock({ onSignIn: signIn }: { onSignIn: (u: User, intent?: Intent) => void }) {
   const toast = useToast();
   const term = useTerminal();
   const settings = useSettings();
@@ -58,14 +61,28 @@ export default function Lock({ onSignIn: signIn, onAttendance }: { onSignIn: (u:
   const [step, setStep] = useState<'pin' | 'confirm'>('pin');
   // Someone whose PIN is from before PINs were 6 digits. They choose a new one before going in.
   const [upgrade, setUpgrade] = useState<User | null>(null);
+  // Time in / out: after the PIN, the punch is recorded here and the result shown, then the screen starts over.
+  const [punched, setPunched] = useState<{ p: Punch; user: User; note: string } | null>(null);
+  const working = useLiveQuery(async () => new Set((await db.attendance.filter((r) => !r.out && !isForgotten(r)).toArray()).map((r) => r.userUid)), []) ?? new Set<string>();
+  const board = useBoard();
+  const startOver = () => { setPunched(null); setIntent(null); setWho(null); setPin(''); };
+  useEffect(() => { if (!punched) return; const t = setTimeout(startOver, 20_000); return () => clearTimeout(t); }, [punched]);
   if (!users) return null;
+
+  const doPunch = async (u: User) => {
+    const ok = await punchAllowed();
+    if (!ok.ok) return toast({ text: ok.why, bad: true });
+    const p = await punch(u);
+    setPunched({ p, user: u, note: p.kind === 'in' ? await scheduleNote(u.uid!, p.rec.in) : '' });
+  };
+  const proceed = (u: User) => (intent === 'time' ? doPunch(u) : onSignIn(u));
 
   const enter = async (v = pin) => {
     if (!who) return;
     if (await checkPin(who, v)) {
       setPin('');
       if (v.length < PIN_LENGTH) { setUpgrade(who); setStep('pin'); setPin2(''); return; }
-      onSignIn(who); return;
+      await proceed(who); return;
     }
     const wait = lockedFor(who.uid!);
     toast({ text: wait ? `Too many wrong PINs. Try again in ${wait} seconds.` : 'Wrong PIN', bad: true });
@@ -78,7 +95,7 @@ export default function Lock({ onSignIn: signIn, onAttendance }: { onSignIn: (u:
       if (step === 'pin') return setStep('confirm');
       if (pin !== v) { toast({ text: 'The two PINs were different. Please start again.', bad: true }); setPin(''); setPin2(''); setStep('pin'); return; }
       await savePin(upgrade, v); toast({ text: 'New PIN saved. Use it from now on.' });
-      const u = upgrade; setUpgrade(null); setPin(''); setPin2(''); setStep('pin'); onSignIn(u);
+      const u = upgrade; setUpgrade(null); setPin(''); setPin2(''); setStep('pin'); await proceed(u);
     };
     return (
       <div style={{ height: '100%', display: 'grid', placeItems: 'center', padding: 16 }}>
@@ -140,9 +157,10 @@ export default function Lock({ onSignIn: signIn, onAttendance }: { onSignIn: (u:
     { id: 'other', label: 'Others', sub: 'Reports, stock, settings', icon: 'M5 12h.01M12 12h.01M19 12h.01', bg: 'rgba(255,255,255,.16)' },
   ];
   const task = TASKS.find((t) => t.id === intent);
-  const choose = (i: Intent) => { if (i === 'time' && onAttendance) return onAttendance(); setIntent(i); setWho(null); setPin(''); };
+  const choose = (i: Intent) => { setIntent(i); setWho(null); setPin(''); };
   const back = () => { if (who) { setWho(null); setPin(''); } else { setIntent(null); } };
-  const stage = !intent ? 1 : !who ? 2 : 3;
+  const stage = !intent ? 1 : !who ? 2 : punched ? 4 : 3;
+  const nextIsOut = !!who && working.has(who.uid!);
 
   return (
     <div className="signin" style={{ position: 'relative', height: '100%', overflow: 'hidden' }}>
@@ -168,10 +186,10 @@ export default function Lock({ onSignIn: signIn, onAttendance }: { onSignIn: (u:
 
         <section className="glass" style={{ flex: '1 1 0', minWidth: 0, borderRadius: 28, padding: 28, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 18, minHeight: 0 }}>
           <div className="row" style={{ alignItems: 'center', gap: 12 }}>
-            {stage > 1 && <button className="btn" style={{ height: 56, fontSize: 18, padding: '0 18px' }} onClick={back} aria-label="Back">‹ Back</button>}
+            {stage > 1 && stage < 4 && <button className="btn" style={{ height: 56, fontSize: 18, padding: '0 18px' }} onClick={back} aria-label="Back">‹ Back</button>}
             <div className="grow">
-              <div className="muted small" aria-label={`Step ${stage} of 3`}>Step {stage} of 3{task ? ` · ${task.label}` : ''}</div>
-              <h1 style={{ fontSize: 30 }}>{stage === 1 ? 'What do you want to do today?' : stage === 2 ? 'Who are you?' : `Hi ${who!.name.split(' ')[0]}, enter your PIN`}</h1>
+              <div className="muted small" aria-label={stage < 4 ? `Step ${stage} of 3` : 'Done'}>{stage < 4 ? `Step ${stage} of 3` : 'Done'}{task ? ` · ${task.label}` : ''}</div>
+              <h1 style={{ fontSize: 30 }}>{stage === 1 ? 'What do you want to do today?' : stage === 2 ? 'Who are you?' : stage === 3 ? `Hi ${who!.name.split(' ')[0]}, enter your PIN` : 'Recorded'}</h1>
             </div>
           </div>
 
@@ -194,10 +212,16 @@ export default function Lock({ onSignIn: signIn, onAttendance }: { onSignIn: (u:
               {list.map((u) => (
                 <button key={u.id} className="card" onClick={() => { setWho(u); setPin(''); }} style={{ minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                   <Avatar name={u.name} photo={u.photo} size={52} />
-                  <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, textAlign: 'left' }}><strong style={{ fontSize: 17, overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</strong><span className="muted small">{ROLE_NAMES[u.role]}</span></span>
+                  <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, textAlign: 'left' }}><strong style={{ fontSize: 17, overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</strong>{intent === 'time' ? <TileState u={u} board={board} working={working.has(u.uid!)} /> : <span className="muted small">{ROLE_NAMES[u.role]}</span>}</span>
                 </button>
               ))}
               {!list.length && <p className="muted" style={{ fontSize: 18 }}>Nobody can do this yet. A supervisor sets who can in Settings.</p>}
+            </div>
+          )}
+
+          {stage === 4 && punched && (
+            <div className="scroll" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+              <PunchResult p={punched.p} user={punched.user} note={punched.note} onDone={startOver} />
             </div>
           )}
 
@@ -206,7 +230,11 @@ export default function Lock({ onSignIn: signIn, onAttendance }: { onSignIn: (u:
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
                 <Avatar name={who.name} photo={who.photo} size={120} />
                 <strong style={{ fontSize: 22 }}>{who.name}</strong>
-                <span className="muted">{ROLE_NAMES[who.role]}</span>
+                {intent === 'time' ? (
+                  <div style={{ fontSize: 24, fontWeight: 800, padding: '10px 18px', borderRadius: 16, textAlign: 'center', background: nextIsOut ? 'rgba(220,90,40,.35)' : 'rgba(21,128,61,.35)' }}>
+                    {nextIsOut ? 'TIME OUT' : 'TIME IN'}<div style={{ fontSize: 15, fontWeight: 500 }}>{nextIsOut ? 'Uuwi na' : 'Papasok'}</div>
+                  </div>
+                ) : <span className="muted">{ROLE_NAMES[who.role]}</span>}
               </div>
               <div style={{ transform: 'scale(1.1)', transformOrigin: 'center' }}><PinPad value={pin} onChange={setPin} onEnter={enter} /></div>
             </div>
