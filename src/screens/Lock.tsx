@@ -115,82 +115,102 @@ export default function Lock({ onSignIn: signIn, onAttendance }: { onSignIn: (u:
     );
   }
 
-  // Who can sign in here: at the register only people who sell; for a commissary shortcut only those who can do it.
+  // Who can sign in for the task they picked.
   const allowed = (u: User) => {
     const tabs = tabsFor(u.role);
-    if (intent === 'dispatch') return tabs.includes('kitchen');
-    if (intent === 'leftovers') return tabs.includes('kitchen') || tabs.includes('shift');
-    if (term.job === 'register') return tabs.includes('register');
-    return true;
+    switch (intent) {
+      case 'menu': return tabs.includes('menu');
+      case 'cashier': return tabs.includes('register');
+      case 'dispatch': return tabs.includes('kitchen');
+      case 'leftovers': return tabs.includes('kitchen') || tabs.includes('shift');
+      case 'mytime': return tabs.includes('attendance');
+      default: return true;
+    }
   };
   const list = users.filter(allowed);
   const jobName = JOBS.find(([k]) => k === term.job)![1];
   const place = term.name || (term.job === 'all' ? '' : jobName);
   const date = new Date(now);
-  const big = (bg: string): React.CSSProperties => ({ minHeight: 72, padding: '0 26px', borderRadius: 22, background: bg, border: 0, color: '#fff', fontSize: 21, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 14, boxShadow: '0 12px 30px rgba(0,0,0,.3)' });
-  const icon = (d: string) => <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
-  const CLOCK = 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2';
-  const TRUCK = 'M1 4h13v12H1zM14 9h4l3 3v4h-7M5.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z';
-  const TRAY = 'M3 15h18M5 15a7 7 0 0 1 14 0M12 6V4M2 19h20';
-  const pick = (i: Intent) => { setIntent(i); setWho(null); setPin(''); };
+  const TASKS: { id: Exclude<Intent, null | 'leftovers'>; label: string; sub: string; icon: string; bg: string }[] = [
+    { id: 'time', label: 'Time in / Time out', sub: 'Papasok o uuwi', icon: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2', bg: '#1F8A4C' },
+    { id: 'cashier', label: 'Cashiering', sub: 'Take orders and payments', icon: 'M3 4h2l2.5 11h11L21 7H6M9 20h.01M18 20h.01', bg: '#3F64C8' },
+    { id: 'menu', label: "Set today's menu", sub: 'What we sell tonight', icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01', bg: '#8A4FC8' },
+    { id: 'dispatch', label: 'Dispatch delivery', sub: 'Send food to the counter', icon: 'M1 4h13v12H1zM14 9h4l3 3v4h-7M5.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM17.5 19a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', bg: '#C27A1A' },
+    { id: 'mytime', label: 'Check my attendance', sub: 'My time and requests', icon: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4M8 15l2 2 4-4', bg: '#13808A' },
+    { id: 'other', label: 'Others', sub: 'Reports, stock, settings', icon: 'M5 12h.01M12 12h.01M19 12h.01', bg: 'rgba(255,255,255,.16)' },
+  ];
+  const task = TASKS.find((t) => t.id === intent);
+  const choose = (i: Intent) => { if (i === 'time' && onAttendance) return onAttendance(); setIntent(i); setWho(null); setPin(''); };
+  const back = () => { if (who) { setWho(null); setPin(''); } else { setIntent(null); } };
+  const stage = !intent ? 1 : !who ? 2 : 3;
 
   return (
     <div className="signin" style={{ position: 'relative', height: '100%', overflow: 'hidden' }}>
       <Backdrop photo={term.photo} />
       <div style={{ position: 'relative', zIndex: 1, height: '100%', display: 'flex', gap: 32, padding: 'clamp(16px, 3vw, 40px)', boxSizing: 'border-box' }}>
-        <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '8px 4px', color: 'var(--ink)' }}>
+        <div style={{ flex: '0 1 34%', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '8px 4px', color: 'var(--ink)' }}>
           <div className="row" style={{ gap: 12 }}>
             <div className="logo-glass" aria-hidden="true">K</div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               <span style={{ fontWeight: 700, fontSize: 22 }}>Kusinaku Smart-PoS</span>
-              <span style={{ fontSize: 14, opacity: 0.75 }}>Part of the Kusinaku ecosystem</span>
+              <span className="muted" style={{ fontSize: 14 }}>Part of the Kusinaku ecosystem</span>
             </div>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--a2)', letterSpacing: '.05em', textTransform: 'uppercase' }}>{date.toLocaleDateString('en-PH', { weekday: 'long', day: 'numeric', month: 'long' })}</span>
-            <span style={{ fontSize: 'clamp(64px, 9vw, 104px)', fontWeight: 600, lineHeight: 1, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums' }}>{date.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}</span>
-            <span style={{ fontSize: 18, opacity: 0.8 }}>{settings.outlet}{place ? ` · ${place}` : ''}</span>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'flex-start', marginTop: 14 }}>
-              {term.job !== 'register' && onAttendance && <button className="btn" style={big('#1F8A4C')} onClick={onAttendance}>{icon(CLOCK)}Time in or time out</button>}
-              {term.job === 'commissary' && (
-                <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
-                  <button className="btn" style={{ ...big(intent === 'dispatch' ? '#C27A1A' : 'rgba(194,122,26,.75)'), fontSize: 18, minHeight: 60 }} aria-pressed={intent === 'dispatch'} onClick={() => pick(intent === 'dispatch' ? null : 'dispatch')}>{icon(TRUCK)}Dispatch delivery</button>
-                  <button className="btn" style={{ ...big(intent === 'leftovers' ? '#3F64C8' : 'rgba(63,100,200,.75)'), fontSize: 18, minHeight: 60 }} aria-pressed={intent === 'leftovers'} onClick={() => pick(intent === 'leftovers' ? null : 'leftovers')}>{icon(TRAY)}End of shift: leftovers</button>
-                </div>
-              )}
-              {term.job === 'register' && <span style={{ fontSize: 18, opacity: 0.85 }}>Cashier on duty: tap your name and enter your PIN.<br />Time in and out at the commissary.</span>}
-            </div>
+            <span style={{ fontSize: 'clamp(56px, 8vw, 96px)', fontWeight: 600, lineHeight: 1, letterSpacing: '-.02em', fontVariantNumeric: 'tabular-nums' }}>{date.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}</span>
+            <span className="muted" style={{ fontSize: 18 }}>{settings.outlet}{place ? ` · ${place}` : ''}</span>
           </div>
           <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
             <span className="glass chip-lg"><span style={{ width: 8, height: 8, borderRadius: 99, background: status?.ok ? '#22c55e' : status ? '#f59e0b' : '#9ca3af' }} />{status ? (status.ok ? 'Online · synced' : 'Offline · will sync later') : 'Not synced yet'}</span>
-            <span className="glass chip-lg">Works offline, syncs later</span>
           </div>
         </div>
 
-        <section className="glass" style={{ width: 'min(600px, 58%)', borderRadius: 28, padding: 28, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 18, minHeight: 0 }}>
-          <div className="row" style={{ alignItems: 'flex-start' }}>
+        <section className="glass" style={{ flex: '1 1 0', minWidth: 0, borderRadius: 28, padding: 28, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 18, minHeight: 0 }}>
+          <div className="row" style={{ alignItems: 'center', gap: 12 }}>
+            {stage > 1 && <button className="btn" style={{ height: 56, fontSize: 18, padding: '0 18px' }} onClick={back} aria-label="Back">‹ Back</button>}
             <div className="grow">
-              <h1 style={{ fontSize: 28 }}>{intent === 'dispatch' ? 'Who is sending the delivery?' : intent === 'leftovers' ? 'Who is recording leftovers?' : term.job === 'register' ? 'Cashier sign in' : "Who's working?"}</h1>
-              <div className="muted">{who ? 'Enter your 6-digit PIN.' : 'Tap your name, then enter your PIN.'}</div>
+              <div className="muted small" aria-label={`Step ${stage} of 3`}>Step {stage} of 3{task ? ` · ${task.label}` : ''}</div>
+              <h1 style={{ fontSize: 30 }}>{stage === 1 ? 'What do you want to do today?' : stage === 2 ? 'Who are you?' : `Hi ${who!.name.split(' ')[0]}, enter your PIN`}</h1>
             </div>
-            {intent && <button className="btn ghost" onClick={() => pick(null)}>Cancel</button>}
           </div>
-          <div className="row" style={{ gap: 24, alignItems: 'stretch', flex: 1, minHeight: 0 }}>
-            <div className="scroll grow" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8, alignContent: 'start' }}>
-              {list.map((u) => (
-                <button key={u.id} className="card" aria-pressed={who?.id === u.id} onClick={() => { setWho(u); setPin(''); }}
-                  style={{ minHeight: 68, flexDirection: 'row', alignItems: 'center', gap: 10, ...(who?.id === u.id ? { background: 'var(--chipbg)', borderColor: 'var(--a)' } : {}) }}>
-                  <Avatar name={u.name} photo={u.photo} size={44} />
-                  <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, textAlign: 'left' }}><strong style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</strong><span className="muted small">{ROLE_NAMES[u.role]}</span></span>
+
+          {stage === 1 && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gridAutoRows: '1fr', gap: 14, flex: 1, minHeight: 0 }}>
+              {TASKS.map((t) => (
+                <button key={t.id} className="btn task-tile" onClick={() => choose(t.id)} style={{ background: t.bg }}>
+                  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={t.icon} /></svg>
+                  <span style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, minWidth: 0 }}>
+                    <span style={{ fontSize: 22, fontWeight: 800 }}>{t.label}</span>
+                    <span style={{ fontSize: 14, fontWeight: 500, opacity: 0.85 }}>{t.sub}</span>
+                  </span>
                 </button>
               ))}
-              {!list.length && <p className="muted">Nobody here can do this. A supervisor sets who can in Settings.</p>}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center', justifyContent: 'center' }}>
-              <strong style={{ fontSize: 18 }}>{who ? who.name : 'Pick your name'}</strong>
-              <PinPad value={pin} onChange={setPin} onEnter={enter} />
+          )}
+
+          {stage === 2 && (
+            <div className="scroll" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 10, alignContent: 'start', flex: 1, minHeight: 0 }}>
+              {list.map((u) => (
+                <button key={u.id} className="card" onClick={() => { setWho(u); setPin(''); }} style={{ minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <Avatar name={u.name} photo={u.photo} size={52} />
+                  <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, textAlign: 'left' }}><strong style={{ fontSize: 17, overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.name}</strong><span className="muted small">{ROLE_NAMES[u.role]}</span></span>
+                </button>
+              ))}
+              {!list.length && <p className="muted" style={{ fontSize: 18 }}>Nobody can do this yet. A supervisor sets who can in Settings.</p>}
             </div>
-          </div>
+          )}
+
+          {stage === 3 && who && (
+            <div className="row" style={{ flex: 1, justifyContent: 'center', alignItems: 'center', gap: 40 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                <Avatar name={who.name} photo={who.photo} size={120} />
+                <strong style={{ fontSize: 22 }}>{who.name}</strong>
+                <span className="muted">{ROLE_NAMES[who.role]}</span>
+              </div>
+              <div style={{ transform: 'scale(1.1)', transformOrigin: 'center' }}><PinPad value={pin} onChange={setPin} onEnter={enter} /></div>
+            </div>
+          )}
         </section>
       </div>
     </div>
