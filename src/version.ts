@@ -23,15 +23,28 @@ export async function fetchRemote(): Promise<Remote | null> {
 
 export const isNewer = (remote: Remote | null, local = APP) => !!remote && local.build !== 'dev' && remote.build !== local.build;
 
-/** Updates now: the new service worker takes over and the page reloads on the new build. */
-export async function applyUpdate() {
-  try {
-    const reg = await navigator.serviceWorker?.getRegistration();
-    await reg?.update();
-    reg?.waiting?.postMessage('skip-waiting');
-  } catch { /* no service worker: a reload is enough */ }
-  location.reload();
+/**
+ * Updates now. Removes this app's offline copy (service worker and its cache) first, then opens the page
+ * fresh with the new build id in the address, so neither the browser cache nor an old worker can serve
+ * the old app again. A tablet that was stuck on an old version comes back on the newest one.
+ */
+export async function applyUpdate(to?: Remote | null) {
+  try { sessionStorage.setItem(TRIED, to?.build ?? 'any'); } catch { /* private mode */ }
+  await clearOfflineCopy();
+  const u = new URL(location.href);
+  u.searchParams.set('u', (to?.sha || to?.build || String(Date.now())).slice(0, 16));
+  location.replace(u.toString());
 }
+
+/** Forgets the offline copy of the app. Data (orders, staff, settings) stays: it lives in the database, not here. */
+export async function clearOfflineCopy() {
+  try { for (const r of (await navigator.serviceWorker?.getRegistrations()) ?? []) await r.unregister(); } catch { /* none */ }
+  try { for (const k of await caches.keys()) if (k.startsWith('smart-pos-')) await caches.delete(k); } catch { /* no caches API on plain http */ }
+}
+
+const TRIED = 'smartpos.updateTried';
+/** True when this tablet already tried to update to that build and still runs the old one: stop retrying by itself. */
+export const updateDidNotTake = (r: Remote | null) => { try { return !!r && sessionStorage.getItem(TRIED) === r.build; } catch { return false; } };
 
 /** Calls back with the newer build whenever the server has one. Returns a stop function. */
 export function watchForUpdates(onNewer: (r: Remote) => void, everyMs = 60_000) {
