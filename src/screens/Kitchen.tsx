@@ -6,6 +6,7 @@ import { freshness } from '../batches';
 import { useSettings, useToast } from '../ui';
 import { DeliveryList, KitchenSend, LeftoverLog, SentList } from './Deliveries';
 import { ChefStrip } from './Chefs';
+import Menu from './Menu';
 
 const time = (ms: number) => new Date(ms).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
 const dur = (min: number) => (min < 60 ? `${Math.round(min)}m` : `${Math.floor(min / 60)}h ${Math.round(min % 60)}m`);
@@ -13,11 +14,14 @@ const COLORS: Record<DishPlan['status'], string> = { ok: 'rgba(34,197,94,.55)', 
 
 /** Kitchen screen: what to cook next, how fast orders come in, and the open tickets. */
 /** `start` opens a tab straight away, e.g. from the commissary sign-in shortcuts. */
-export default function Kitchen({ start }: { start?: 'deliveries' | 'leftovers' }) {
-  const [view, setView] = useState<'plan' | 'tickets' | 'deliveries' | 'leftovers'>(start ?? 'plan');
+export type KitchenTab = 'plan' | 'menu' | 'tickets' | 'deliveries' | 'leftovers';
+/** menuOnly: people who may set the menu but not run the kitchen (cashiers), and register tablets, see only the Menu. */
+export default function Kitchen({ start, menuOnly }: { start?: Exclude<KitchenTab, 'plan' | 'tickets'>; menuOnly?: boolean }) {
+  const [view, setView] = useState<KitchenTab>(menuOnly ? 'menu' : start ?? 'plan');
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const k = useLiveQuery(async () => { await Promise.all([db.sales.count(), db.moves.count(), db.shifts.count()]); return kitchenView(now); }, [now]);
+  if (menuOnly) return <Menu />;
   if (!k) return null;
 
   return (
@@ -25,14 +29,14 @@ export default function Kitchen({ start }: { start?: 'deliveries' | 'leftovers' 
       <div className="head">
         <div className="grow"><div className="muted small">Tonight's orders, live</div><div className="row" style={{ gap: 14, flexWrap: 'wrap' }}><h1 style={{ fontSize: 28 }}>Kitchen</h1><ChefStrip /></div></div>
         <div className="row" role="tablist" aria-label="Kitchen view">
-          {([['plan', 'Cook plan'], ['deliveries', 'Dispatch delivery'], ['leftovers', 'Leftovers'], ['tickets', `Tickets (${k.tickets.length})`]] as const).map(([v, l]) => (
+          {([['plan', 'Cook plan'], ['menu', 'Menu'], ['deliveries', 'Dispatch delivery'], ['leftovers', 'Leftovers'], ['tickets', `Tickets (${k.tickets.length})`]] as const).map(([v, l]) => (
             <button key={v} role="tab" aria-selected={view === v} className={'btn' + (view === v ? ' primary' : '')} style={{ height: 48, fontSize: 17 }} onClick={() => setView(v)}>{l}</button>
           ))}
         </div>
       </div>
-      {view !== 'deliveries' && <VelocityStrip k={k} now={now} />}
+      {(view === 'plan' || view === 'tickets') && <VelocityStrip k={k} now={now} />}
       {view === 'plan' && <SendMore k={k} />}
-      {view === 'plan' ? <CookPlan dishes={k.dishes} now={now} /> : view === 'deliveries' ? <Deliveries /> : view === 'leftovers' ? <div className="scroll" style={{ flex: 1, minHeight: 0 }}><LeftoverLog /></div> : <Tickets k={k} now={now} />}
+      {view === 'plan' ? <CookPlan dishes={k.dishes} now={now} /> : view === 'menu' ? <Menu /> : view === 'deliveries' ? <Deliveries /> : view === 'leftovers' ? <div className="scroll" style={{ flex: 1, minHeight: 0 }}><LeftoverLog /></div> : <Tickets k={k} now={now} />}
     </>
   );
 }
@@ -63,7 +67,7 @@ function VelocityStrip({ k, now }: { k: KitchenView; now: number }) {
 }
 
 function CookPlan({ dishes, now }: { dishes: DishPlan[]; now: number }) {
-  if (!dishes.length) return <section className="glass" style={{ padding: 24 }}><p className="muted" style={{ margin: 0, fontSize: 18 }}>No menu for tonight yet. Set it on the Menu page, and the dishes appear here with what's ordered and what's left.</p></section>;
+  if (!dishes.length) return <section className="glass" style={{ padding: 24 }}><p className="muted" style={{ margin: 0, fontSize: 18 }}>No menu for tonight yet. Set it in the Menu tab, and the dishes appear here with what's ordered and what's left.</p></section>;
   const most = Math.max(1, ...dishes.map((d) => d.ordered + (d.left ?? 0)));
   return (
     <section className="glass scroll" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0 }} aria-label="Cook plan">

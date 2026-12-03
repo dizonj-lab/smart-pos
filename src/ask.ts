@@ -80,7 +80,7 @@ export function quickAnswer(id: QuickId, p: DataPack): string {
   const last = (n: number, offset = 0) => p.nights.slice(p.nights.length - n - offset, p.nights.length - offset);
   if (id === 'cook') {
     const rows = cookPlan(p);
-    if (!rows.length) return "Tonight's menu isn't set yet. Set it on the Menu page first.";
+    if (!rows.length) return "Tonight's menu isn't set yet. Set it in Kitchen › Menu first.";
     const cookNow = rows.filter((r) => r.cook > 0);
     return [
       `Tonight is a ${weekdayOf(p.tonight)}. Based on the last 4 ${weekdayOf(p.tonight)}s and the last 7 nights, plus 10% extra:`,

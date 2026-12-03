@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { addDays, addToMenu, getMenu, removeFromMenu, today } from '../db';
+import { addDays, addToMenu, getMenu, removeFromMenu, sentPortions, setMenuPortions, today } from '../db';
 import { peso } from '../money';
 import { useItems, useStock, useToast, useUser } from '../ui';
 import { can } from '../auth';
@@ -27,6 +27,7 @@ export default function Menu() {
   useEffect(() => { today().then((t) => { setBase(t); setDay(t); }); }, []);
   const menu = useLiveQuery(() => (day ? getMenu(day) : undefined), [day]);
   const prev = useLiveQuery(() => (day ? getMenu(addDays(day, -1)) : undefined), [day]);
+  const sent = useLiveQuery(() => (day ? sentPortions(day) : undefined), [day]) ?? new Map<string, number>();
   if (!day) return null;
 
   const ids = menu?.itemIds ?? [];
@@ -66,7 +67,7 @@ export default function Menu() {
       <div className="head">
         <div className="grow">
           <div className="muted small">Daily menu · the register only sells what is on tonight's menu</div>
-          <h1 style={{ fontSize: 28 }}>Menu</h1>
+          <h2 style={{ fontSize: 24 }}>Menu</h2>
           <MenuChefs day={day} menu={menu} canEdit={can(user, 'menu')} />
         </div>
         <div className="glass row" role="group" aria-label="Menu date" style={{ padding: 4, borderRadius: 14, gap: 4 }}>
@@ -84,14 +85,19 @@ export default function Menu() {
           {!onMenu.length && <p className="muted" style={{ textAlign: 'center', marginTop: 40 }}>Nothing on this day's menu yet. Use Add item.</p>}
           {onMenu.length > 0 && (
             <table>
-              <thead><tr><th>Item</th><th className="num">Price</th><th className="num">On hand</th><th>On this day's menu</th><th></th></tr></thead>
+              <thead><tr><th>Item</th><th className="num">Price</th><th className="num">Portions to cook</th><th className="num">Sent</th><th className="num">On hand</th><th>On this day's menu</th><th></th></tr></thead>
               <tbody>
                 {onMenu.map((i) => {
                   const carried = menu?.carried[i.id!];
+                  const plan = menu?.portions?.[i.id!];
+                  const out = sent.get(i.uid!) ?? 0;
                   return (
                     <tr key={i.id}>
                       <td><strong>{i.name}</strong><div className="muted small">{i.category}{i.warm ? ' · warm meal' : ''}</div></td>
                       <td className="num">{peso(i.price)}</td>
+                      <td className="num">{i.trackStock ? <input className="fld num" style={{ width: 90, height: 40 }} inputMode="numeric" placeholder="—" aria-label={`Portions of ${i.name} to cook`} key={plan ?? 0} defaultValue={plan ?? ''}
+                        disabled={!can(user, 'menu')} onBlur={(e) => { const n = Number(e.target.value.replace(/\D/g, '')) || 0; if (n !== (plan ?? 0)) setMenuPortions(day, i.id!, n); }} /> : '—'}</td>
+                      <td className="num">{i.trackStock ? <span style={{ color: plan && out >= plan ? 'var(--ok, #4ade80)' : undefined }}>{out}{plan ? ` of ${plan}` : ''}</span> : '—'}</td>
                       <td className="num">{i.trackStock ? left(i.id!) : '—'}</td>
                       <td>{carried !== undefined ? <span className="chip">From {label(addDays(day, -1)).split(',')[0]} · {carried} carried</span> : <span className="muted small">{i.warm && i.trackStock ? 'Cooked fresh' : i.trackStock ? 'Packaged' : 'Every day'}</span>}</td>
                       <td className="num"><button className="btn" style={{ height: 40 }} onClick={() => removeFromMenu(day, i.id!)}>Remove</button></td>

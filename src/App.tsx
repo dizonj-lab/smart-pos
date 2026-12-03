@@ -11,7 +11,6 @@ import Inventory from './screens/Inventory';
 import Sales from './screens/Sales';
 import SettingsScreen from './screens/Settings';
 import Shift from './screens/Shift';
-import Menu from './screens/Menu';
 import Kitchen from './screens/Kitchen';
 import Dashboard from './screens/Dashboard';
 import Ask from './screens/Ask';
@@ -26,7 +25,6 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: 'monitor', label: 'Dashboard', icon: 'M3 3h8v10H3zM13 3h8v6h-8zM13 11h8v10h-8zM3 15h8v6H3z' },
   { id: 'register', label: 'Register', icon: 'M3 4h2l2.5 11h11L21 7H6' },
   { id: 'kitchen', label: 'Kitchen', icon: 'M6 13.87A4 4 0 0 1 7.41 6a5.11 5.11 0 0 1 9.18 0A4 4 0 0 1 18 13.87V21H6zM6 17h12' },
-  { id: 'menu', label: 'Menu', icon: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01' },
   { id: 'inventory', label: 'Inventory', icon: 'M21 8l-9-5-9 5 9 5 9-5zM3 8v8l9 5 9-5V8' },
   { id: 'sales', label: 'Sales', icon: 'M4 20V10M10 20V4M16 20v-7M22 20H2' },
   { id: 'ask', label: 'Ask', icon: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2zM9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.4M12 15h.01' },
@@ -51,18 +49,19 @@ export default function App() {
   setAccess(settings); // page access a supervisor set in Settings, synced from any tablet
   const lockMinutes = settings.lockMinutes ?? 15;
   const term = useTerminal();
-  const [kitchenStart, setKitchenStart] = useState<'deliveries' | 'leftovers' | undefined>();
+  const [kitchenStart, setKitchenStart] = useState<'deliveries' | 'leftovers' | 'menu' | undefined>();
   const lock = () => { signIn(null); setUserId(null); };
   // Where to land after sign-in: a commissary shortcut opens its page; otherwise the tablet's main page.
   const enter = (u: User, intent?: Intent) => {
     signIn(u); setUserId(u.id!);
     const allowed = tabsFor(u.role);
-    const PAGE: Partial<Record<NonNullable<Intent>, Tab>> = { menu: 'menu', cashier: 'register', dispatch: 'kitchen', leftovers: 'kitchen', mytime: 'attendance' };
+    const PAGE: Partial<Record<NonNullable<Intent>, Tab>> = { menu: 'kitchen', cashier: 'register', dispatch: 'kitchen', leftovers: 'kitchen', mytime: 'attendance' };
     const want: Tab | undefined = intent && PAGE[intent] ? PAGE[intent]
       : intent === 'other' ? (allowed.includes('monitor') ? 'monitor' : undefined)
       : term.job === 'register' ? 'register' : term.job === 'commissary' && allowed.includes('kitchen') ? 'kitchen' : undefined;
-    setKitchenStart(intent === 'dispatch' ? 'deliveries' : intent === 'leftovers' ? 'leftovers' : undefined);
-    if (want && allowed.includes(want)) setTab(want);
+    setKitchenStart(intent === 'dispatch' ? 'deliveries' : intent === 'leftovers' ? 'leftovers' : intent === 'menu' ? 'menu' : undefined);
+    // Kitchen holds the Menu, so people who may only set the menu (cashiers) open it too.
+    if (want && (allowed.includes(want) || (want === 'kitchen' && allowed.includes('menu')))) setTab(want);
     else if (!allowed.includes(tab)) setTab(allowed[0]);
   };
 
@@ -79,8 +78,8 @@ export default function App() {
   // Help is there for everyone, whatever pages their role has.
   // Ask is not a page in the left panel any more: it floats at the lower right on every page (see AskFloat).
   // An outlet register tablet is for cashiering: only the counter pages show there (Settings stays for supervisors).
-  const REGISTER_PAGES: Tab[] = ['register', 'sales', 'shift', 'menu', 'help', 'settings'];
-  const tabs = user ? TABS.filter((t) => t.id !== 'ask' && (t.id === 'help' || tabsFor(user.role).includes(t.id) || (t.id === 'attendance' && tabsFor(user.role).includes('roster'))) && (term.job !== 'register' || REGISTER_PAGES.includes(t.id))) : [];
+  const REGISTER_PAGES: Tab[] = ['register', 'sales', 'shift', 'kitchen', 'help', 'settings'];
+  const tabs = user ? TABS.filter((t) => t.id !== 'ask' && (t.id === 'help' || tabsFor(user.role).includes(t.id) || (t.id === 'attendance' && tabsFor(user.role).includes('roster')) || (t.id === 'kitchen' && tabsFor(user.role).includes('menu'))) && (term.job !== 'register' || REGISTER_PAGES.includes(t.id))) : [];
   // If a supervisor takes a page away from this role while it is open, move to one they still have.
   useEffect(() => { if (user && tabs.length && !tabs.some((t) => t.id === tab)) setTab(tabs[0].id); }, [user, tabs.map((t) => t.id).join(), tab]);
   if (kiosk) {
@@ -126,10 +125,9 @@ export default function App() {
         </nav>
         <div className="main">
           {tab === 'register' && <Register go={setTab} />}
-          {tab === 'kitchen' && <Kitchen key={kitchenStart ?? 'plan'} start={kitchenStart} />}
+          {tab === 'kitchen' && <Kitchen key={kitchenStart ?? 'plan'} start={kitchenStart} menuOnly={!tabsFor(user.role).includes('kitchen') || term.job === 'register'} />}
           {tab === 'monitor' && <Dashboard />}
-          {tab === 'menu' && <Menu />}
-          {tab === 'shift' && <Shift />}
+                    {tab === 'shift' && <Shift />}
           {tab === 'inventory' && <Inventory />}
           {tab === 'sales' && <Sales />}
           {tab === 'report' && <Report />}

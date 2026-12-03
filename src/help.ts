@@ -35,7 +35,7 @@ export const HELP: HelpArticle[] = [
   { id: 'leftovers', title: 'Log the leftovers at 12 PM', words: 'leftover left over natira tira spoiled panis end of day 12 noon carry over',
     steps: ['Go to Shift, then Leftovers at end of day.', 'For each dish, type the portions left and the weight.', 'Pick the state. Fresh food: choose Chill, sell tonight, Staff meal, Donate or Throw away.', 'Spoiled or too old: say what is wrong, take a photo, then press Save.'] },
   { id: 'menu', title: 'Set tonight\'s menu', words: 'menu tonight dishes today add item ulam luto',
-    steps: ['Go to Menu (or press Set tonight\'s menu on the register).', 'Press Add item to bring over last night\'s dishes, or pick from the list.', 'Only dishes on tonight\'s menu show on the register.'] },
+    steps: ['Go to Kitchen, then the Menu tab.', 'Press Add item to bring over last night\'s dishes, or pick from the list.', 'Only dishes on tonight\'s menu show on the register.'] },
   { id: 'out', title: 'A dish shows as sold out', words: 'sold out out of stock ubos wala na cannot add not enough',
     steps: ['The register stops at zero so stock never goes negative.', 'If more was cooked, a supervisor or kitchen staff adds it in Inventory with Stock in.'] },
   { id: 'web-orders', title: 'Online orders', words: 'online web order phone pickup accept ready decline',
