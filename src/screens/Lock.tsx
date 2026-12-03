@@ -138,7 +138,7 @@ export default function Lock({ onSignIn: signIn, onAttendance }: { onSignIn: (u:
     <div className="signin" style={{ position: 'relative', height: '100%', overflow: 'hidden' }}>
       <Backdrop photo={term.photo} />
       <div style={{ position: 'relative', zIndex: 1, height: '100%', display: 'flex', gap: 32, padding: 'clamp(16px, 3vw, 40px)', boxSizing: 'border-box' }}>
-        <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '8px 4px', color: '#fff' }}>
+        <div style={{ flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '8px 4px', color: 'var(--ink)' }}>
           <div className="row" style={{ gap: 12 }}>
             <div className="logo-glass" aria-hidden="true">K</div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
