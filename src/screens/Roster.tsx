@@ -35,6 +35,9 @@ export default function Roster() {
   const [edit, setEdit] = useState<{ user: User; day: string } | null>(null);
   const [copyFrom, setCopyFrom] = useState<string | null>(null);
   const [copyRow, setCopyRow] = useState<User | null>(null);
+  // A copied cell: while set, tapping cells pastes it instead of opening the editor.
+  const [clip, setClip] = useState<{ from: string; kind: RosterDay['kind']; blocks: RosterDay['blocks'] } | null>(null);
+  const [pasted, setPasted] = useState(0);
   if (!ym) return null;
 
   const month = new Date(ym[0], ym[1], 1).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' });
@@ -86,8 +89,14 @@ export default function Roster() {
         <span className="row" style={{ gap: 6 }}><b style={{ padding: '2px 8px', borderRadius: 6, background: '#E67700', color: '#fff' }}>L</b>Leave</span>
         <span className="row" style={{ gap: 6 }}><b style={{ padding: '0 5px', borderRadius: 4, background: '#E03131', color: '#fff', fontSize: 10 }}>RH</b>Regular holiday</span>
         <span className="row" style={{ gap: 6 }}><b style={{ padding: '0 5px', borderRadius: 4, background: '#E67700', color: '#fff', fontSize: 10 }}>SH</b>Special holiday</span>
-        <span className="muted" style={{ marginLeft: 'auto' }}>Tap a name to copy that row · tap a date to copy that day or week</span>
+        <span className="muted" style={{ marginLeft: 'auto' }}>Tap a cell › Copy this cell to paste it into other cells · tap a name to copy that row · tap a date to copy that day or week</span>
       </div>
+      {clip && (
+        <div className="glass row" role="status" style={{ padding: '10px 14px', gap: 12, borderRadius: 16, border: '1px solid var(--a)' }}>
+          <span className="grow" style={{ fontSize: 16 }}><strong>Pasting {clip.kind === 'work' ? clip.blocks.map((b) => `${fmtTime(b.start)}–${fmtTime(b.end)}`).join(' + ') : clip.kind === 'rest' ? 'Rest day' : 'Leave'}</strong> (copied from {clip.from}). Tap any cells to paste it there.{pasted ? ` Pasted ${pasted}.` : ''}</span>
+          <button className="btn primary" onClick={() => { setClip(null); setPasted(0); }}>Done</button>
+        </div>
+      )}
       <section className="glass scroll" style={{ padding: 12, flex: 1 }}>
         {!users.length && <p className="muted" style={{ textAlign: 'center' }}>No staff yet. Add staff in Settings › Staff and access.</p>}
         {users.length > 0 && (
@@ -95,7 +104,10 @@ export default function Roster() {
             <span />
             {days.map((d) => { const wd = new Date(d + 'T12:00:00').getDay(); const hol = holidayOn(d, holidays); return <button key={d} onClick={() => setCopyFrom(d)} title={(hol ? `${hol.name} (${hol.kind === 'regular-holiday' ? 'regular holiday' : 'special holiday'}) · ` : '') + 'Copy this day or its week'} aria-label={`Copy ${d}${hol ? ', ' + hol.name : ''}`} style={{ background: 'none', border: 0, padding: '2px 0', cursor: 'pointer', textAlign: 'center', fontWeight: 700, fontSize: 12, color: wd === 0 || wd === 6 ? 'var(--a2)' : 'var(--mut)', outline: d === base ? '2px solid var(--a)' : undefined, outlineOffset: -2, borderRadius: 6 }}>{Number(d.slice(8))}<br />{'SMTWTFS'[wd]}{hol && <><br /><span style={{ fontSize: 9, fontWeight: 800, padding: '0 3px', borderRadius: 4, background: hol.kind === 'regular-holiday' ? '#E03131' : '#E67700', color: '#fff' }}>{hol.kind === 'regular-holiday' ? 'RH' : 'SH'}</span></>}</button>; })}
             {users.map((u) => (
-              <RowFrag key={u.id} u={u} days={days} byKey={byKey} short={short} color={color} onEdit={(day) => setEdit({ user: u, day })} onCopy={() => setCopyRow(u)} />
+              <RowFrag key={u.id} u={u} days={days} byKey={byKey} short={short} color={color} onEdit={async (day) => {
+                if (!clip) return setEdit({ user: u, day });
+                await setRosterDay(day, u.uid!, clip.kind, clip.blocks.map((b) => ({ ...b }))); setPasted((n) => n + 1);
+              }} pasting={!!clip} onCopy={() => setCopyRow(u)} />
             ))}
             <span className="muted" style={{ paddingTop: 6 }}>Working</span>
             {days.map((d) => <span key={d} style={{ textAlign: 'center', fontWeight: 700 }}>{working(d) || ''}</span>)}
@@ -115,12 +127,13 @@ export default function Roster() {
       {warnings.length > 0 && <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>{warnings.map((w) => <span key={w} className="chip warn" style={{ fontSize: 13, padding: '6px 12px' }}>{w}</span>)}</div>}
       {copyRow && <CopyRowDialog user={copyRow} users={users} month={days} onClose={() => setCopyRow(null)} />}
       {copyFrom && <CopyDialog from={copyFrom} staff={users.length} onClose={() => setCopyFrom(null)} />}
-      {edit && <DayEditor user={edit.user} day={edit.day} current={byKey.get(`${edit.day}|${edit.user.uid}`)} onClose={() => setEdit(null)} />}
+      {edit && <DayEditor user={edit.user} day={edit.day} current={byKey.get(`${edit.day}|${edit.user.uid}`)} onClose={() => setEdit(null)}
+        onCopyCell={(c) => { setClip({ from: `${edit.user.name.split(' ')[0]}, ${new Date(edit.day + 'T12:00:00').toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}`, ...c }); setPasted(0); setEdit(null); }} />}
     </>
   );
 }
 
-function RowFrag({ u, days, byKey, short, color, onEdit, onCopy }: { u: User; days: string[]; byKey: Map<string, RosterDay>; short: (r?: RosterDay) => string; color: (r?: RosterDay) => string; onEdit: (day: string) => void; onCopy: () => void }) {
+function RowFrag({ u, days, byKey, short, color, onEdit, onCopy, pasting }: { u: User; days: string[]; byKey: Map<string, RosterDay>; short: (r?: RosterDay) => string; color: (r?: RosterDay) => string; onEdit: (day: string) => void; onCopy: () => void; pasting?: boolean }) {
   return (
     <>
       <button className="row" onClick={onCopy} title={`Copy ${u.name}'s schedule to other staff`} aria-label={`Copy ${u.name}'s schedule to other staff`} style={{ gap: 8, minWidth: 0, background: 'none', border: 0, padding: 0, color: 'inherit', cursor: 'pointer', textAlign: 'left' }}><Avatar name={u.name} photo={u.photo} size={28} /><strong style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{u.name}</strong><span aria-hidden="true" className="muted" style={{ marginLeft: 'auto', fontSize: 14 }}>⧉</span></button>
@@ -129,7 +142,7 @@ function RowFrag({ u, days, byKey, short, color, onEdit, onCopy }: { u: User; da
         return (
           <button key={d} onClick={() => onEdit(d)} aria-label={`${u.name}, ${d}: ${r ? (r.kind === 'work' ? r.blocks.map((b) => `${fmtTime(b.start)} to ${fmtTime(b.end)}`).join(' and ') : r.kind) : 'not set'}`}
             title={r?.kind === 'work' ? r.blocks.map((b) => `${fmtTime(b.start)}–${fmtTime(b.end)}`).join(', ') + ' · ' + hoursText(r) : r?.kind}
-            style={{ width: "100%", height: 34, borderRadius: 8, border: 0, padding: 0, fontWeight: 800, fontSize: 13, color: r && r.kind !== 'rest' ? '#fff' : 'var(--mut)', background: color(r) }}>{short(r)}</button>
+            style={{ width: "100%", height: 34, borderRadius: 8, border: 0, padding: 0, cursor: pasting ? 'copy' : 'pointer', outline: pasting ? '1px dashed var(--a)' : undefined, outlineOffset: -1, fontWeight: 800, fontSize: 13, color: r && r.kind !== 'rest' ? '#fff' : 'var(--mut)', background: color(r) }}>{short(r)}</button>
         );
       })}
     </>
@@ -137,7 +150,7 @@ function RowFrag({ u, days, byKey, short, color, onEdit, onCopy }: { u: User; da
 }
 
 /** Set one person's day: a shift, custom or split times, rest or leave. */
-function DayEditor({ user, day, current, onClose }: { user: User; day: string; current?: RosterDay; onClose: () => void }) {
+function DayEditor({ user, day, current, onClose, onCopyCell }: { user: User; day: string; current?: RosterDay; onClose: () => void; onCopyCell?: (c: { kind: RosterDay['kind']; blocks: RosterDay['blocks'] }) => void }) {
   const s = useSettings();
   const toast = useToast();
   const shifts = s.shifts ?? DEFAULT_SHIFTS;
@@ -162,6 +175,7 @@ function DayEditor({ user, day, current, onClose }: { user: User; day: string; c
           <button className="btn" onClick={() => save('rest')}>Rest day</button>
           <button className="btn" onClick={() => save('leave')}>Leave</button>
           {current && <button className="btn ghost" onClick={async () => { await clearRosterDay(day, user.uid!); onClose(); }}>Clear</button>}
+          {current && onCopyCell && <button className="btn" onClick={() => onCopyCell({ kind: current.kind, blocks: current.kind === 'work' ? current.blocks : [] })} title="Copy this cell, then tap other cells to paste it">⧉ Copy this cell</button>}
         </div>
         <strong>Or set the exact times (add a block for a split shift)</strong>
         {blocks.map((b, i) => (
