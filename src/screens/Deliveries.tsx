@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, getMenu, today, type Item } from '../db';
+import { db, getMenu, sentPortions, today, type Item } from '../db';
 import { ACTIONS, decideLine, isDelivery, leftoverDay, leftoversOf, openDispatches, pendingCount, recordDelivery, recordLeftovers, sendDispatch, STATES, weightCheck, type LeftoverAction, type LeftoverState } from '../batches';
 import { StaffSelect } from './Chefs';
 import type { Dispatch } from '../db';
@@ -203,19 +203,30 @@ export function KitchenSend() {
   const me = useUser();
   const dishes = useDishes();
   const [q, setQ] = useState('');
+  const [others, setOthers] = useState(false);
+  const [day, setDay] = useState('');
+  useEffect(() => { today().then(setDay); }, []);
+  const menu = useLiveQuery(() => (day ? getMenu(day) : undefined), [day]);
+  const sent = useLiveQuery(() => (day ? sentPortions(day) : undefined), [day]) ?? new Map<string, number>();
   const [rows, setRows] = useState<Record<number, { portions: string; kg: string }>>({});
+  // Portions still to send of a menu dish: what was planned less what went already.
+  const due = (d: Item) => { const p = menu?.portions?.[d.id!]; return p ? Math.max(0, p - (sent.get(d.uid!) ?? 0)) : undefined; };
+  const pick = (d: Item) => setRows({ ...rows, [d.id!]: { portions: due(d) ? String(due(d)) : '', kg: '' } });
   const [from, setFrom] = useState(me?.role === 'kitchen' ? me.name : '');
   const [cooked, setCooked] = useState(hhmm(Date.now()));
   const [temp, setTemp] = useState('');
   const picked = dishes.filter((d) => rows[d.id!]);
-  const list = dishes.filter((d) => !rows[d.id!] && d.name.toLowerCase().includes(q.toLowerCase())).slice(0, q ? 30 : 12);
+  // The menu's cooked dishes come first; packaged goods and anything off the menu are optional, under "Add an item".
+  const fromMenu = (d: Item & { tonight: boolean }) => d.tonight && (d.warm || !!menu?.portions?.[d.id!]);
+  const onMenu = dishes.filter((d) => fromMenu(d) && !rows[d.id!]);
+  const list = dishes.filter((d) => !fromMenu(d) && !rows[d.id!] && d.name.toLowerCase().includes(q.toLowerCase())).slice(0, q ? 30 : 12);
   const ready = picked.length > 0 && picked.every((d) => Number(rows[d.id!].portions) > 0) && !!from;
   const send = async () => {
     try {
       const rec = await sendDispatch({ from, cookedAt: atTime(cooked), tempC: temp.trim() ? Number(temp) : undefined,
         lines: picked.map((d) => ({ item: d, portions: Number(rows[d.id!].portions), grams: rows[d.id!].kg.trim() ? Math.round(Number(rows[d.id!].kg) * 1000) : undefined })) });
       toast({ text: `Sent: ${rec.lines.length} dish${rec.lines.length === 1 ? '' : 'es'}. The counter sees it now.` });
-      setRows({}); setQ(''); setTemp(''); setCooked(hhmm(Date.now()));
+      setRows({}); setQ(''); setOthers(false); setTemp(''); setCooked(hhmm(Date.now()));
     } catch (e) { toast({ text: (e as Error).message, bad: true }); }
   };
   return (
@@ -228,10 +239,26 @@ export function KitchenSend() {
           <button className="btn ghost" aria-label={`Remove ${d.name}`} onClick={() => { const r = { ...rows }; delete r[d.id!]; setRows(r); }}>✕</button>
         </div>
       ))}
-      <input className="fld" aria-label="Search dishes" placeholder={picked.length ? 'Add another dish…' : 'Which dishes are you sending?'} value={q} onChange={(e) => setQ(e.target.value)} />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
-        {list.map((d) => <button key={d.id} className="card" style={{ minHeight: 56 }} onClick={() => setRows({ ...rows, [d.id!]: { portions: '', kg: '' } })}><strong>{d.name}</strong><span className="muted small">{d.tonight ? "On tonight's menu" : d.category}</span></button>)}
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+        <strong className="grow" style={{ fontSize: 15 }}>On today's menu{onMenu.length ? ' · tap the dishes you are sending' : ''}</strong>
+        {onMenu.some((d) => due(d)) && <button className="btn" style={{ height: 40 }} onClick={() => setRows({ ...rows, ...Object.fromEntries(onMenu.filter((d) => due(d)).map((d) => [d.id!, { portions: String(due(d)), kg: '' }])) })}>Add all still to send ({onMenu.filter((d) => due(d)).length})</button>}
       </div>
+      {!dishes.some(fromMenu) && <p className="muted small" style={{ margin: 0 }}>Nothing on today's menu yet. Set it in Kitchen › Menu.</p>}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 8 }}>
+        {onMenu.map((d) => { const p = menu?.portions?.[d.id!]; const n = sent.get(d.uid!) ?? 0; return (
+          <button key={d.id} className="card" style={{ minHeight: 64 }} onClick={() => pick(d)}><strong>{d.name}</strong>
+            <span className="muted small">{p ? (n >= p ? `All ${p} sent` : `${p - n} of ${p} to send`) : n ? `${n} sent so far` : 'On the menu'}</span></button>
+        ); })}
+      </div>
+      {!others ? (
+        <button className="btn ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setOthers(true)}>+ Add another item (optional)</button>
+      ) : (<>
+        <div className="row"><strong className="grow" style={{ fontSize: 15 }}>Other items (optional)</strong><button className="btn ghost" style={{ height: 36 }} onClick={() => { setOthers(false); setQ(''); }}>Hide</button></div>
+        <input className="fld" aria-label="Search other items" placeholder="Search other items" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 8 }}>
+          {list.map((d) => <button key={d.id} className="card" style={{ minHeight: 56 }} onClick={() => pick(d)}><strong>{d.name}</strong><span className="muted small">{d.tonight ? 'On the menu · ' : ''}{d.category}</span></button>)}
+        </div>
+      </>)}
       <div className="row" style={{ gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
         <StaffSelect value={from} onChange={setFrom} />
         <label className="f" style={{ width: 140 }}>Cooked at<input className="fld" type="time" value={cooked} onChange={(e) => setCooked(e.target.value)} /></label>

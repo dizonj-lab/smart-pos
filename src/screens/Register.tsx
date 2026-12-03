@@ -188,7 +188,7 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
         )}
         {menu && menu.itemIds.length <= 4 && (
           <div className="row" style={{ padding: '10px 14px', borderRadius: 14, background: 'var(--chipbg)', color: 'var(--chip)' }}>
-            <span className="grow">Tonight's menu only has {menu.itemIds.length} items. Bring over last night's dishes in Menu.</span>
+            <span className="grow">Tonight's menu only has {menu.itemIds.length} items. Bring over last night's dishes in Kitchen › Menu.</span>
             <button className="btn" onClick={() => go('menu')}>Set tonight's menu</button>
           </div>
         )}

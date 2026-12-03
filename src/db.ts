@@ -113,6 +113,7 @@ export interface DayMenu extends Synced {
   itemIds: number[];
   carried: Record<number, number>; // itemId -> portions carried from the day before
   chefUids?: string[]; // the chefs who planned this day's menu, shown on the Menu page
+  portions?: Record<number, number>; // itemId -> portions the kitchen plans to cook for the day
 }
 
 /** One dish in a delivery the kitchen sent; the cashier accepts it (into stock) or turns it away. */
@@ -606,7 +607,7 @@ export async function addToMenu(day: string, itemIds: number[], fromPrevious: nu
       const item = await db.items.get(id);
       if (item?.trackStock) carried[id] = await onHand(id);
     }
-    await db.menus.put({ day, itemIds: ids, carried });
+    await db.menus.put({ ...cur, day, itemIds: ids, carried });
   });
 }
 
@@ -615,7 +616,27 @@ export async function removeFromMenu(day: string, itemId: number) {
   if (!cur) return;
   const carried = { ...cur.carried };
   delete carried[itemId];
-  await db.menus.put({ day, itemIds: cur.itemIds.filter((i) => i !== itemId), carried });
+  const portions = { ...cur.portions };
+  delete portions[itemId];
+  await db.menus.put({ ...cur, itemIds: cur.itemIds.filter((i) => i !== itemId), carried, portions });
+}
+
+/** Portions the kitchen plans to cook of one dish on a day's menu (0 or blank clears it). */
+export async function setMenuPortions(day: string, itemId: number, n: number) {
+  await db.transaction('rw', db.menus, async () => {
+    const cur = (await db.menus.get(day)) ?? { day, itemIds: [], carried: {} };
+    const portions = { ...cur.portions };
+    if (n > 0) portions[itemId] = Math.round(n); else delete portions[itemId];
+    await db.menus.put({ ...cur, portions });
+  });
+}
+
+/** Portions of each dish sent by the kitchen on a business day (still waiting or accepted at the counter). */
+export async function sentPortions(day: string): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  for (const d of await db.dispatches.where('day').equals(day).toArray())
+    for (const l of d.lines) if (l.state !== 'denied') out.set(l.itemUid, (out.get(l.itemUid) ?? 0) + l.portions);
+  return out;
 }
 
 export async function resetAll() {

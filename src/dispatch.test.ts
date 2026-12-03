@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { decideLine, openDispatches, pendingCount, sendDispatch } from './batches';
-import { db, onHand, resetAll, seedIfEmpty } from './db';
+import { addToMenu, db, getMenu, onHand, removeFromMenu, resetAll, seedIfEmpty, sentPortions, setMenuPortions, today } from './db';
 
 beforeEach(async () => { await resetAll(); await seedIfEmpty('sample'); });
 
@@ -31,5 +31,23 @@ describe('deliveries sent by the kitchen', () => {
     const [adobo] = await db.items.toArray();
     await expect(sendDispatch({ from: '', lines: [{ item: adobo, portions: 3 }] })).rejects.toThrow(/who/i);
     await expect(sendDispatch({ from: 'Ramon', lines: [{ item: adobo, portions: 0 }] })).rejects.toThrow(/at least one/i);
+  });
+
+  it('keeps planned portions per menu dish and counts what was sent (not what was turned away)', async () => {
+    const [adobo, bicol] = await db.items.toArray();
+    const day = await today();
+    await addToMenu(day, [adobo.id!, bicol.id!]);
+    await setMenuPortions(day, adobo.id!, 40);
+    await setMenuPortions(day, bicol.id!, 25);
+    await addToMenu(day, [], []); // adding again keeps the plan
+    expect((await getMenu(day))?.portions).toEqual({ [adobo.id!]: 40, [bicol.id!]: 25 });
+    await sendDispatch({ from: 'Ernie', lines: [{ item: adobo, portions: 15 }, { item: bicol, portions: 5 }] });
+    const open = await openDispatches();
+    await decideLine(open[0].id!, 1, false, 'Cold');
+    const sent = await sentPortions(day);
+    expect(sent.get(adobo.uid!)).toBe(15);
+    expect(sent.get(bicol.uid!) ?? 0).toBe(0);
+    await removeFromMenu(day, bicol.id!);
+    expect((await getMenu(day))?.portions).toEqual({ [adobo.id!]: 40 });
   });
 });
