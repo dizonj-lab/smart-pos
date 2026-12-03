@@ -9,6 +9,7 @@ import { Avatar, useSettings, useToast, useUser } from '../ui';
 import { allRoles, createUser, DEFAULT_ROLE_NAMES, NEW_GROUP_TABS, permsFor, ROLE_NAMES, ROLES, setPin, tabsFor, validPin, type Perm } from '../auth';
 import { squarePhoto } from '../photo';
 import type { Tab } from '../App';
+import MigrationPanel from './Migration';
 import type { Role } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { shrinkImage } from '../cash';
@@ -24,8 +25,8 @@ import { useSlm } from './Help';
 import { AttendanceRulesPanel } from './AttendanceSettings';
 import { ACCENTS, applyTheme, FONTS, loadTheme, TEXT_SIZES, WEIGHTS, type Look } from '../theme';
 
-type SettingsTab = 'outlet' | 'staff' | 'principals' | 'device';
-const SETTINGS_TABS: [SettingsTab, string][] = [['outlet', 'Outlet, shifts and checkout'], ['staff', 'Staff and access'], ['principals', 'Principals'], ['device', 'Sync, look and this app']];
+type SettingsTab = 'outlet' | 'staff' | 'principals' | 'migrate' | 'device';
+const SETTINGS_TABS: [SettingsTab, string][] = [['outlet', 'Outlet, shifts and checkout'], ['staff', 'Staff and access'], ['principals', 'Principals'], ['migrate', 'Data migration'], ['device', 'Sync, look and this app']];
 
 export default function SettingsScreen() {
   const s = useSettings();
@@ -78,6 +79,11 @@ export default function SettingsScreen() {
       {tab === 'principals' && (
       <div className="scroll" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start', flex: 1, minHeight: 0 }}>
         <PrincipalsPanel />
+      </div>
+      )}
+      {tab === 'migrate' && (
+      <div className="scroll" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, alignItems: 'start', flex: 1, minHeight: 0 }}>
+        <MigrationPanel />
       </div>
       )}
       {tab === 'device' && (
