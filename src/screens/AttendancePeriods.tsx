@@ -5,7 +5,7 @@ import { db, today, type Attendance, type RosterDay, type User } from '../db';
 import { periodOf, previousPeriod, type DayResult } from '../timecalc';
 import { useToast } from '../ui';
 
-type Row = { day: string; plan?: RosterDay; recs: Attendance[]; result: DayResult };
+type Row = { day: string; plan?: RosterDay; recs: Attendance[]; result: DayResult; holiday?: import('../holidays').Holiday };
 const time = (ms: number) => new Date(ms).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
 const dayLabel = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-PH', { weekday: 'short', month: 'short', day: 'numeric' });
 export const hm = (min: number) => (min ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}` : '–');
@@ -85,6 +85,8 @@ export function MyPeriods({ user }: { user: User }) {
                 {r.result.chargedLateMin > 0 && <span className="chip warn" style={{ marginLeft: 6 }}>late {r.result.chargedLateMin}m</span>}
                 {r.result.undertimeMin > 0 && <span className="chip warn" style={{ marginLeft: 6 }}>under {r.result.undertimeMin}m</span>}
                 {r.result.otMin > 0 && <span className="chip ok" style={{ marginLeft: 6 }}>OT {hm(r.result.otMin)}</span>}
+                {r.result.split.total.nightOt > 0 && <span className="chip ok" style={{ marginLeft: 6 }}>Night OT {hm(r.result.split.total.nightOt)}</span>}
+                {r.holiday && <span className="chip warn" style={{ marginLeft: 6 }} title={r.holiday.name}>{r.holiday.kind === 'regular-holiday' ? 'Regular holiday' : 'Special holiday'}</span>}
                 {r.result.offRoster && <span className="chip warn" style={{ marginLeft: 6 }}>not rostered</span>}
               </span>
               <strong style={{ width: 60, textAlign: 'right' }}>{hm(r.result.paidMin)}</strong>
