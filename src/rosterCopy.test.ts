@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from './auth';
-import { copyDayTo, copyWeekTo, copyWeekToWeek, mondayOf, setRosterDay } from './attendance';
+import { copyDayTo, copyPersonTo, copyWeekTo, copyWeekToWeek, mondayOf, setRosterDay } from './attendance';
 import { db, resetAll, seedIfEmpty } from './db';
 
 beforeEach(async () => { await resetAll(); await seedIfEmpty('sample'); });
@@ -63,5 +63,25 @@ describe('copying the roster forward', () => {
     expect(r.copied).toBe(2);
     expect((await plan('2027-01-04', ana.uid!))!.kind).toBe('rest');
     expect((await plan('2027-01-07', ana.uid!))!.kind).toBe('work');
+  });
+
+  it("copies one person's row to other current staff over a date range", async () => {
+    const ana = await createUser('Ana', 'cashier', '258014');
+    const ben = await createUser('Ben', 'cashier', '258015');
+    const cy = await createUser('Cy', 'cashier', '258016');
+    const old = await createUser('Old', 'cashier', '258017');
+    await db.users.update(old.id!, { active: false });
+    await setRosterDay('2026-12-07', ana.uid!, 'work', PM);
+    await setRosterDay('2026-12-08', ana.uid!, 'rest');
+    await setRosterDay('2026-12-08', cy.uid!, 'leave');
+    const r = await copyPersonTo(ana.uid!, [ben.uid!, cy.uid!, old.uid!], ['2026-12-07', '2026-12-08', '2026-12-09']);
+    expect(r).toMatchObject({ copied: 3, kept: 1 });
+    expect(await plan('2026-12-07', ben.uid!)).toMatchObject({ kind: 'work', blocks: PM });
+    expect((await plan('2026-12-08', ben.uid!))!.kind).toBe('rest');
+    expect((await plan('2026-12-08', cy.uid!))!.kind).toBe('leave');
+    expect(await plan('2026-12-07', old.uid!)).toBeUndefined();
+    const r2 = await copyPersonTo(ana.uid!, [cy.uid!], ['2026-12-08'], 'replace');
+    expect(r2.copied).toBe(1);
+    expect((await plan('2026-12-08', cy.uid!))!.kind).toBe('rest');
   });
 });
