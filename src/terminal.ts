@@ -28,8 +28,8 @@ let cur = typeof localStorage !== 'undefined' ? loadTerminal() : DEFAULT_TERMINA
 export const terminal = () => cur;
 export function onTerminal(f: () => void) { listeners.add(f); return () => { listeners.delete(f); }; }
 
-/** The page to open after sign-in on a commissary tablet's shortcut buttons. */
-export type Intent = 'dispatch' | 'leftovers' | null;
+/** What the person picked on the start screen ("What do you want to do today?"); it decides who can sign in and where they land. */
+export type Intent = 'menu' | 'time' | 'cashier' | 'dispatch' | 'mytime' | 'other' | 'leftovers' | null;
 
 /** A wide photo for the sign-in background: cropped to 16:10, at most 1600 px wide, JPEG. About 150–250 KB. */
 export async function widePhoto(file: Blob, width = 1600): Promise<string> {

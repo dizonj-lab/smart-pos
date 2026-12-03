@@ -58,8 +58,9 @@ export default function App() {
   const enter = (u: User, intent?: Intent) => {
     signIn(u); setUserId(u.id!);
     const allowed = tabsFor(u.role);
-    const want: Tab | undefined = intent === 'dispatch' || intent === 'leftovers'
-      ? (allowed.includes('kitchen') ? 'kitchen' : intent === 'leftovers' && allowed.includes('shift') ? 'shift' : undefined)
+    const PAGE: Partial<Record<NonNullable<Intent>, Tab>> = { menu: 'menu', cashier: 'register', dispatch: 'kitchen', leftovers: 'kitchen', mytime: 'attendance' };
+    const want: Tab | undefined = intent && PAGE[intent] ? PAGE[intent]
+      : intent === 'other' ? (allowed.includes('monitor') ? 'monitor' : undefined)
       : term.job === 'register' ? 'register' : term.job === 'commissary' && allowed.includes('kitchen') ? 'kitchen' : undefined;
     setKitchenStart(intent === 'dispatch' ? 'deliveries' : intent === 'leftovers' ? 'leftovers' : undefined);
     if (want && allowed.includes(want)) setTab(want);

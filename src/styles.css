@@ -208,3 +208,5 @@ html, body { overflow: hidden; } /* pages scroll inside their own panels; the wi
 .logo-glass { width: 60px; height: 60px; font-size: 27px; margin: 0; }
 .chip-lg { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 999px !important; font-size: 14px; font-weight: 600; animation: none; }
 .signin .glass { -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%); }
+/* Start screen tiles: big, colourful, one tap. */
+.task-tile { height: auto; min-height: 96px; display: flex; align-items: center; gap: 18px; padding: 16px 22px; border-radius: 22px !important; border: 1px solid rgba(255,255,255,.18); color: #fff; text-align: left; box-shadow: 0 10px 26px rgba(0,0,0,.25); }
