@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { clearRosterDay, copyDayTo, copyFourWeeksBack, copyWeekTo, mondayOf, rosterRange, setRosterDay, type CopyMode } from '../attendance';
+import { clearRosterDay, copyDayTo, copyFourWeeksBack, copyWeekTo, copyWeekToWeek, mondayOf, rosterRange, setRosterDay, type CopyMode } from '../attendance';
 import { addDays, db, today, type RosterDay, type User } from '../db';
 import { DEFAULT_SHIFTS, describeShift, fmtTime, lengthMin, toMin } from '../shifts';
 import { Avatar, useSettings, useToast } from '../ui';
@@ -160,14 +160,19 @@ function CopyDialog({ from: start, staff, onClose }: { from: string; staff: numb
   const [what, setWhat] = useState<'day' | 'week'>('day');
   const monday = mondayOf(from), sunday = addDays(monday, 6);
   const [until, setUntil] = useState(addDays(from, 1));
+  const [one, setOne] = useState<string | null>(null); // a single chosen date instead of a run of days
   const [weeks, setWeeks] = useState(1);
+  const [weekOf, setWeekOf] = useState<string | null>(null); // a chosen week instead of the next N weeks
+  const toMonday = weekOf ? mondayOf(weekOf) : null;
   const [mode, setMode] = useState<CopyMode>('fill');
-  const dayTargets = (() => { const out: string[] = []; for (let d = addDays(from, 1); d <= until && out.length < 62; d = addDays(d, 1)) out.push(d); return out; })();
+  const dayTargets = one ? (one !== from ? [one] : []) : (() => { const out: string[] = []; for (let d = addDays(from, 1); d <= until && out.length < 62; d = addDays(d, 1)) out.push(d); return out; })();
+  const weekOk = !toMonday || toMonday !== monday;
   const summary = what === 'day'
-    ? (dayTargets.length === 1 ? `Copy ${nice(from)} to ${nice(dayTargets[0])}` : dayTargets.length ? `Copy ${nice(from)} to ${dayTargets.length} days, ${nice(dayTargets[0])} to ${nice(dayTargets[dayTargets.length - 1])}` : 'Pick a later day')
+    ? (one && one === from ? 'Pick a different date' : dayTargets.length === 1 ? `Copy ${nice(from)} to ${nice(dayTargets[0])}` : dayTargets.length ? `Copy ${nice(from)} to ${dayTargets.length} days, ${nice(dayTargets[0])} to ${nice(dayTargets[dayTargets.length - 1])}` : 'Pick a later day')
+    : toMonday ? (weekOk ? `Copy the week of ${nice(monday)} to the week of ${nice(toMonday)} (${nice(toMonday)} to ${nice(addDays(toMonday, 6))})` : 'Pick a different week')
     : `Copy the week of ${nice(monday)} to the next ${weeks === 1 ? 'week' : weeks + ' weeks'} (${nice(addDays(monday, 7))} to ${nice(addDays(sunday, 7 * weeks))})`;
   const run = async () => {
-    const r = what === 'day' ? await copyDayTo(from, dayTargets, mode) : await copyWeekTo(monday, weeks, mode);
+    const r = what === 'day' ? await copyDayTo(from, dayTargets, mode) : toMonday ? await copyWeekToWeek(monday, toMonday, mode) : await copyWeekTo(monday, weeks, mode);
     toast({ text: `Copied ${r.copied} day${r.copied === 1 ? '' : 's'}${r.kept ? `, kept ${r.kept} already set` : ''}${r.cleared ? `, cleared ${r.cleared}` : ''}. Check and adjust.` });
     onClose();
   };
@@ -184,16 +189,21 @@ function CopyDialog({ from: start, staff, onClose }: { from: string; staff: numb
         {what === 'day' ? (<>
           <strong>To</strong>
           <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-            <button className={'pill' + (until === addDays(from, 1) ? ' on' : '')} onClick={() => setUntil(addDays(from, 1))}>The next day</button>
-            {sunday > from && <button className={'pill' + (until === sunday && sunday !== addDays(from, 1) ? ' on' : '')} onClick={() => setUntil(sunday)}>Every day to Sunday</button>}
-            <button className={'pill' + (until === addDays(from, 7) ? ' on' : '')} onClick={() => setUntil(addDays(from, 7))}>The next 7 days</button>
+            <button className={'pill' + (!one && until === addDays(from, 1) ? ' on' : '')} onClick={() => { setOne(null); setUntil(addDays(from, 1)); }}>The next day</button>
+            {sunday > from && <button className={'pill' + (!one && until === sunday && sunday !== addDays(from, 1) ? ' on' : '')} onClick={() => { setOne(null); setUntil(sunday); }}>Every day to Sunday</button>}
+            <button className={'pill' + (!one && until === addDays(from, 7) ? ' on' : '')} onClick={() => { setOne(null); setUntil(addDays(from, 7)); }}>The next 7 days</button>
           </div>
-          <label className="f">Or every day until<input className="fld" type="date" min={addDays(from, 1)} value={until} onChange={(e) => e.target.value && setUntil(e.target.value)} /></label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <label className="f">Only on this date<input className="fld" type="date" value={one ?? ''} onChange={(e) => setOne(e.target.value || null)} style={one ? { borderColor: 'var(--a)' } : undefined} /></label>
+            <label className="f">Or every day until<input className="fld" type="date" min={addDays(from, 1)} value={one ? '' : until} onChange={(e) => { if (!e.target.value) return; setOne(null); setUntil(e.target.value); }} /></label>
+          </div>
         </>) : (<>
           <strong>To the next</strong>
           <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
-            {[1, 2, 3, 4].map((n) => <button key={n} className={'pill' + (weeks === n ? ' on' : '')} onClick={() => setWeeks(n)}>{n === 1 ? '1 week' : `${n} weeks`}</button>)}
+            {[1, 2, 3, 4].map((n) => <button key={n} className={'pill' + (!weekOf && weeks === n ? ' on' : '')} onClick={() => { setWeekOf(null); setWeeks(n); }}>{n === 1 ? '1 week' : `${n} weeks`}</button>)}
           </div>
+          <label className="f">Or to the week of this date<input className="fld" type="date" value={weekOf ?? ''} onChange={(e) => setWeekOf(e.target.value || null)} style={weekOf ? { borderColor: 'var(--a)' } : undefined} /></label>
+          {toMonday && <span className="muted small">That week runs {nice(toMonday)} to {nice(addDays(toMonday, 6))}.</span>}
         </>)}
         <strong>Days that already have a plan</strong>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
@@ -204,7 +214,7 @@ function CopyDialog({ from: start, staff, onClose }: { from: string; staff: numb
         <p className="muted small" style={{ margin: 0 }}>Copies for the {staff} current staff. People who have left are not copied.</p>
         <div className="row">
           <button className="btn grow" onClick={onClose}>Cancel</button>
-          <button className="btn primary grow" disabled={what === 'day' && !dayTargets.length} onClick={run}>Copy</button>
+          <button className="btn primary grow" disabled={what === 'day' ? !dayTargets.length : !weekOk} onClick={run}>Copy</button>
         </div>
       </div>
     </div>

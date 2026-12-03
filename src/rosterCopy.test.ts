@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from './auth';
-import { copyDayTo, copyWeekTo, mondayOf, setRosterDay } from './attendance';
+import { copyDayTo, copyWeekTo, copyWeekToWeek, mondayOf, setRosterDay } from './attendance';
 import { db, resetAll, seedIfEmpty } from './db';
 
 beforeEach(async () => { await resetAll(); await seedIfEmpty('sample'); });
@@ -50,5 +50,18 @@ describe('copying the roster forward', () => {
     expect(await plan('2026-12-14', ana.uid!)).toMatchObject({ kind: 'work' });
     expect((await plan('2026-12-20', ana.uid!))!.kind).toBe('rest');
     expect(await plan('2026-12-08', ana.uid!)).toBeUndefined();
+  });
+
+  it('copies a day to one chosen date, and a week to a chosen week', async () => {
+    const ana = await createUser('Ana', 'cashier', '258014');
+    await setRosterDay('2026-12-03', ana.uid!, 'work', DAY);
+    expect((await copyDayTo('2026-12-03', ['2026-12-24'])).copied).toBe(1);
+    expect(await plan('2026-12-24', ana.uid!)).toMatchObject({ kind: 'work', blocks: DAY });
+    expect(await plan('2026-12-04', ana.uid!)).toBeUndefined();
+    await setRosterDay('2026-11-30', ana.uid!, 'rest');
+    const r = await copyWeekToWeek('2026-11-30', mondayOf('2027-01-06'));
+    expect(r.copied).toBe(2);
+    expect((await plan('2027-01-04', ana.uid!))!.kind).toBe('rest');
+    expect((await plan('2027-01-07', ana.uid!))!.kind).toBe('work');
   });
 });
