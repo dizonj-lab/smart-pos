@@ -1,3 +1,5 @@
+import { Backdrop } from './Backdrop';
+import { terminal } from '../terminal';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { can, checkPin, lockedFor } from '../auth';
@@ -80,8 +82,9 @@ export function AttendanceKiosk({ onExit }: { onExit?: () => void }) {
   };
 
   return (
-    <div style={{ height: '100%', padding: 16, display: 'flex' }}>
-      <section className="glass" style={{ flex: 1, padding: 24, display: 'flex', flexDirection: 'column', gap: 16, minHeight: 0 }}>
+    <div className="signin" style={{ position: 'relative', height: '100%', padding: 16, display: 'flex', boxSizing: 'border-box' }}>
+      <Backdrop photo={terminal().photo} />
+      <section className="glass" style={{ position: 'relative', zIndex: 1, flex: 1, padding: 24, display: 'flex', flexDirection: 'column', gap: 16, minHeight: 0 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <div>
             <h1 style={{ fontSize: 34 }}>Attendance</h1>
@@ -93,7 +96,7 @@ export function AttendanceKiosk({ onExit }: { onExit?: () => void }) {
         {result && who ? <PunchResult p={result} user={who} note={note} onDone={reset} /> : !who ? (
           <>
             <div style={{ fontSize: 24 }}>1. Tap your name</div>
-            <div className="scroll" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 12, alignContent: 'start' }}>
+            <div className="scroll" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, alignContent: 'start' }}>
               {users.map((u) => (
                 <button key={u.id} className="card" onClick={() => setWho(u)} style={{ minHeight: 100, flexDirection: 'row', alignItems: 'center', gap: 14, fontSize: 26, fontWeight: 700 }}>
                   <Avatar name={u.name} photo={u.photo} size={72} />

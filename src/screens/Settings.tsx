@@ -1,6 +1,9 @@
+import { JOBS, saveTerminal, terminal, widePhoto } from '../terminal';
+import { useTerminal } from './Lock';
+import { Backdrop } from './Backdrop';
 import { useState } from 'react';
 import { applyUpdate, describeBuild, fetchRemote, isNewer, type Remote } from '../version';
-import { db, resetAll, seedIfEmpty } from '../db';
+import { db, DEVICE, resetAll, seedIfEmpty } from '../db';
 import type { VatMode } from '../money';
 import { Avatar, useSettings, useToast, useUser } from '../ui';
 import { allRoles, createUser, DEFAULT_ROLE_NAMES, NEW_GROUP_TABS, permsFor, ROLE_NAMES, ROLES, setPin, tabsFor, validPin, type Perm } from '../auth';
@@ -92,6 +95,7 @@ export default function SettingsScreen() {
           <DemoPanel />
         </section>
         <SyncPanel />
+        <ThisTabletPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Look</h2>
           <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -136,6 +140,43 @@ export default function SettingsScreen() {
 }
 
 /** Backup and sync with the sync service on Buddy's. */
+/** What this tablet is for, its name on the sign-in screen, and the sign-in background photo. Kept on this tablet. */
+function ThisTabletPanel() {
+  const toast = useToast();
+  const t = useTerminal();
+  const s = useSettings();
+  const allowedHere = !s.punchDevices?.on || s.punchDevices.allowed.some((d) => d.id === DEVICE);
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <h2 style={{ fontSize: 20 }}>This tablet</h2>
+      <div className="f"><span>What this tablet is for</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }} role="group" aria-label="What this tablet is for">
+          {JOBS.map(([k, l, d]) => (
+            <button key={k} aria-pressed={t.job === k} onClick={() => saveTerminal({ ...t, job: k })} className="card"
+              style={{ minHeight: 0, padding: '10px 12px', textAlign: 'left', gap: 2, ...(t.job === k ? { background: 'var(--chipbg)', borderColor: 'var(--a)' } : {}) }}>
+              <strong>{l}</strong><span className="muted small">{d}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {t.job === 'commissary' && !allowedHere && <p className="small" style={{ margin: 0, color: 'var(--warn)' }}>Time in is locked to other tablets. Allow this one under Staff and access, Attendance rules.</p>}
+      <label className="f">Name on the sign-in screen<input className="fld" placeholder={t.job === 'register' ? 'e.g. Counter 1' : t.job === 'commissary' ? 'e.g. Commissary' : 'e.g. Office'} defaultValue={t.name} onBlur={(e) => saveTerminal({ ...terminal(), name: e.target.value.trim() })} /></label>
+      <div className="f"><span>Sign-in background</span>
+        <div className="row" style={{ gap: 10, alignItems: 'center' }}>
+          <div style={{ width: 128, height: 80, borderRadius: 12, overflow: 'hidden', position: 'relative', flex: 'none', border: '1px solid var(--line)' }}><Backdrop photo={t.photo} /></div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <label className="btn" style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>{t.photo ? 'Change photo' : 'Use our own photo'}
+              <input type="file" accept="image/*" style={{ display: 'none' }} onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; try { saveTerminal({ ...terminal(), photo: await widePhoto(f) }); toast({ text: 'Sign-in photo saved on this tablet' }); } catch (err) { toast({ text: (err as Error).message, bad: true }); } }} />
+            </label>
+            {t.photo && <button className="btn ghost" style={{ height: 36 }} onClick={() => saveTerminal({ ...terminal(), photo: undefined })}>Use the drawn food table</button>}
+          </div>
+        </div>
+        <span className="muted small">A photo of your food, buffet or commissary works best. It is darkened so names stay easy to read.</span>
+      </div>
+    </section>
+  );
+}
+
 function SyncPanel() {
   const toast = useToast();
   const cfg = useLiveQuery(() => getSyncConfig(), []) ?? DEFAULT_SYNC;
