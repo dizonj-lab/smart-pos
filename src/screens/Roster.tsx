@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { clearRosterDay, copyFourWeeksBack, rosterRange, setRosterDay } from '../attendance';
-import { db, today, type RosterDay, type User } from '../db';
+import { clearRosterDay, copyDayTo, copyFourWeeksBack, copyWeekTo, mondayOf, rosterRange, setRosterDay, type CopyMode } from '../attendance';
+import { addDays, db, today, type RosterDay, type User } from '../db';
 import { DEFAULT_SHIFTS, describeShift, fmtTime, lengthMin, toMin } from '../shifts';
 import { Avatar, useSettings, useToast } from '../ui';
 
@@ -27,6 +27,7 @@ export default function Roster() {
   const plans = useLiveQuery(() => (days.length ? rosterRange(days[0], days[days.length - 1]) : Promise.resolve([] as RosterDay[])), [days.join()]) ?? [];
   const byKey = new Map(plans.map((p) => [`${p.day}|${p.userUid}`, p]));
   const [edit, setEdit] = useState<{ user: User; day: string } | null>(null);
+  const [copyFrom, setCopyFrom] = useState<string | null>(null);
   if (!ym) return null;
 
   const month = new Date(ym[0], ym[1], 1).toLocaleDateString('en-PH', { month: 'long', year: 'numeric' });
@@ -56,6 +57,7 @@ export default function Roster() {
           <div style={{ minWidth: 150, textAlign: 'center', fontWeight: 600 }}>{month}</div>
           <button className="btn ghost" style={{ width: 44, padding: 0, border: 0 }} aria-label="Next month" onClick={() => go(1)}>›</button>
         </div>
+        <button className="btn primary" onClick={() => setCopyFrom(base)}>Copy a day or week…</button>
         <button className="btn" onClick={copy}>Copy from 4 weeks before</button>
       </div>
       <div className="row small" style={{ flexWrap: 'wrap', gap: 10 }}>
@@ -70,7 +72,7 @@ export default function Roster() {
         {users.length > 0 && (
           <div style={{ display: 'grid', gridTemplateColumns: `150px repeat(${days.length}, minmax(26px, 1fr))`, gap: 3, alignItems: 'center', fontSize: 12 }}>
             <span />
-            {days.map((d) => { const wd = new Date(d + 'T12:00:00').getDay(); return <span key={d} style={{ textAlign: 'center', fontWeight: 700, color: wd === 0 || wd === 6 ? 'var(--a2)' : 'var(--mut)', outline: d === base ? '2px solid var(--a)' : undefined, outlineOffset: -2, borderRadius: 6 }}>{Number(d.slice(8))}<br />{'SMTWTFS'[wd]}</span>; })}
+            {days.map((d) => { const wd = new Date(d + 'T12:00:00').getDay(); return <button key={d} onClick={() => setCopyFrom(d)} title="Copy this day or its week" aria-label={`Copy ${d}`} style={{ background: 'none', border: 0, padding: '2px 0', cursor: 'pointer', textAlign: 'center', fontWeight: 700, fontSize: 12, color: wd === 0 || wd === 6 ? 'var(--a2)' : 'var(--mut)', outline: d === base ? '2px solid var(--a)' : undefined, outlineOffset: -2, borderRadius: 6 }}>{Number(d.slice(8))}<br />{'SMTWTFS'[wd]}</button>; })}
             {users.map((u) => (
               <RowFrag key={u.id} u={u} days={days} byKey={byKey} short={short} color={color} onEdit={(day) => setEdit({ user: u, day })} />
             ))}
@@ -80,6 +82,7 @@ export default function Roster() {
         )}
       </section>
       {warnings.length > 0 && <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>{warnings.map((w) => <span key={w} className="chip warn" style={{ fontSize: 13, padding: '6px 12px' }}>{w}</span>)}</div>}
+      {copyFrom && <CopyDialog from={copyFrom} staff={users.length} onClose={() => setCopyFrom(null)} />}
       {edit && <DayEditor user={edit.user} day={edit.day} current={byKey.get(`${edit.day}|${edit.user.uid}`)} onClose={() => setEdit(null)} />}
     </>
   );
@@ -139,6 +142,69 @@ function DayEditor({ user, day, current, onClose }: { user: User; day: string; c
         <div className="row">
           <button className="btn grow" onClick={onClose}>Cancel</button>
           <button className="btn primary grow" onClick={() => save('work')}>Save times</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const nice = (d: string, long = false) => new Date(d + 'T12:00:00').toLocaleDateString('en-PH', long ? { weekday: 'long', month: 'long', day: 'numeric' } : { weekday: 'short', month: 'short', day: 'numeric' });
+
+/**
+ * Copy one day to the days after it, or its whole week (Monday to Sunday) to the next weeks.
+ * Only staff who are active now are copied.
+ */
+function CopyDialog({ from: start, staff, onClose }: { from: string; staff: number; onClose: () => void }) {
+  const toast = useToast();
+  const [from, setFrom] = useState(start);
+  const [what, setWhat] = useState<'day' | 'week'>('day');
+  const monday = mondayOf(from), sunday = addDays(monday, 6);
+  const [until, setUntil] = useState(addDays(from, 1));
+  const [weeks, setWeeks] = useState(1);
+  const [mode, setMode] = useState<CopyMode>('fill');
+  const dayTargets = (() => { const out: string[] = []; for (let d = addDays(from, 1); d <= until && out.length < 62; d = addDays(d, 1)) out.push(d); return out; })();
+  const summary = what === 'day'
+    ? (dayTargets.length === 1 ? `Copy ${nice(from)} to ${nice(dayTargets[0])}` : dayTargets.length ? `Copy ${nice(from)} to ${dayTargets.length} days, ${nice(dayTargets[0])} to ${nice(dayTargets[dayTargets.length - 1])}` : 'Pick a later day')
+    : `Copy the week of ${nice(monday)} to the next ${weeks === 1 ? 'week' : weeks + ' weeks'} (${nice(addDays(monday, 7))} to ${nice(addDays(sunday, 7 * weeks))})`;
+  const run = async () => {
+    const r = what === 'day' ? await copyDayTo(from, dayTargets, mode) : await copyWeekTo(monday, weeks, mode);
+    toast({ text: `Copied ${r.copied} day${r.copied === 1 ? '' : 's'}${r.kept ? `, kept ${r.kept} already set` : ''}${r.cleared ? `, cleared ${r.cleared}` : ''}. Check and adjust.` });
+    onClose();
+  };
+  const pick = (on: boolean) => ({ textAlign: 'left' as const, padding: '10px 12px', borderRadius: 14, background: on ? 'var(--chipbg)' : 'var(--tile)', border: '1px solid ' + (on ? 'var(--a)' : 'var(--line)') });
+  return (
+    <div className="overlay" role="dialog" aria-modal="true" aria-label="Copy roster">
+      <div className="glass" style={{ width: 560, maxHeight: 'calc(100vh - 32px)', overflow: 'auto', padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <h2 style={{ fontSize: 22 }}>Copy the roster</h2>
+        <label className="f">Copy from<input className="fld" type="date" value={from} onChange={(e) => { if (!e.target.value) return; setFrom(e.target.value); if (until <= e.target.value) setUntil(addDays(e.target.value, 1)); }} /></label>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <button aria-pressed={what === 'day'} style={pick(what === 'day')} onClick={() => setWhat('day')}><strong>This day</strong><div className="muted small">{nice(from, true)}</div></button>
+          <button aria-pressed={what === 'week'} style={pick(what === 'week')} onClick={() => setWhat('week')}><strong>This whole week</strong><div className="muted small">{nice(monday)} to {nice(sunday)}</div></button>
+        </div>
+        {what === 'day' ? (<>
+          <strong>To</strong>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+            <button className={'pill' + (until === addDays(from, 1) ? ' on' : '')} onClick={() => setUntil(addDays(from, 1))}>The next day</button>
+            {sunday > from && <button className={'pill' + (until === sunday && sunday !== addDays(from, 1) ? ' on' : '')} onClick={() => setUntil(sunday)}>Every day to Sunday</button>}
+            <button className={'pill' + (until === addDays(from, 7) ? ' on' : '')} onClick={() => setUntil(addDays(from, 7))}>The next 7 days</button>
+          </div>
+          <label className="f">Or every day until<input className="fld" type="date" min={addDays(from, 1)} value={until} onChange={(e) => e.target.value && setUntil(e.target.value)} /></label>
+        </>) : (<>
+          <strong>To the next</strong>
+          <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+            {[1, 2, 3, 4].map((n) => <button key={n} className={'pill' + (weeks === n ? ' on' : '')} onClick={() => setWeeks(n)}>{n === 1 ? '1 week' : `${n} weeks`}</button>)}
+          </div>
+        </>)}
+        <strong>Days that already have a plan</strong>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <button aria-pressed={mode === 'fill'} style={pick(mode === 'fill')} onClick={() => setMode('fill')}><strong>Keep them</strong><div className="muted small">Only fill empty days</div></button>
+          <button aria-pressed={mode === 'replace'} style={pick(mode === 'replace')} onClick={() => setMode('replace')}><strong>Replace them</strong><div className="muted small">Make them the same as the copy</div></button>
+        </div>
+        <p style={{ margin: 0, fontWeight: 600 }}>{summary}.</p>
+        <p className="muted small" style={{ margin: 0 }}>Copies for the {staff} current staff. People who have left are not copied.</p>
+        <div className="row">
+          <button className="btn grow" onClick={onClose}>Cancel</button>
+          <button className="btn primary grow" disabled={what === 'day' && !dayTargets.length} onClick={run}>Copy</button>
         </div>
       </div>
     </div>
