@@ -7,11 +7,12 @@
 //   POST /order { outlet, name, phone, pay, note, lines: [{ uid, qty, half }] }  -> { id, code, token }
 //   GET  /order?id=..&token=..      the customer's order status
 // Tablets (with the sync key): POST /shop { outlet, shop }, GET /orders?outlet=..&after=N, POST /orders/update { outlet, id, status, ... }
-// AI helper (with the sync key): GET /ai -> { ready }, POST /ai { outlet, question, data } -> { answer }. Needs ANTHROPIC_API_KEY.
+// AI helper (with the sync key): GET /ai -> { ready }, POST /ai { outlet, question, data } -> { answer }.
+// Local models through Ollama on Buddy's by default; Claude when AI_PROVIDER=anthropic and ANTHROPIC_API_KEY are set.
 // When SYNC_KEY is set, requests need "Authorization: Bearer <SYNC_KEY>".
 import { createServer } from 'node:http';
 import { openStore } from './sync-store.mjs';
-import { makeAi } from './ai.mjs';
+import { pickAi } from './ai.mjs';
 
 const MAX_BODY = 25 * 1024 * 1024; // ID photos ride along with sales
 
@@ -70,9 +71,9 @@ export function makeServer(store, { key = '', ai = null } = {}) {
         const { outlet, id, ...patch } = await body();
         return send(200, O.update(outlet, id, patch));
       }
-      if (req.method === 'GET' && path === '/ai') return send(200, { ready: !!ai, model: ai?.model });
+      if (req.method === 'GET' && path === '/ai') return send(200, ai?.status ? await ai.status() : { ready: !!ai, ...(ai ? { model: ai.model } : {}) });
       if (req.method === 'POST' && path === '/ai') {
-        if (!ai) return send(503, { error: 'The AI helper is not set up. Add ANTHROPIC_API_KEY to .env on Buddy\'s and restart.' });
+        if (!ai) return send(503, { error: 'The AI helper is off. On Buddy\'s, run scripts/ai-setup.sh for local models, or set AI_PROVIDER=anthropic and ANTHROPIC_API_KEY in .env, then restart.' });
         const { outlet, question, data } = await body(2 * 1024 * 1024);
         const now = Date.now(), recent = (asked.get(outlet) ?? []).filter((t) => now - t < 3_600_000);
         if (recent.length >= 60) return send(429, { error: 'That is 60 questions this hour. Please wait a bit.' });
@@ -90,7 +91,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const dataDir = process.env.DATA_DIR || '/data';
   const store = openStore(`${dataDir}/smart-pos.sqlite`);
   const port = Number(process.env.PORT || 8787);
-  makeServer(store, { key: process.env.SYNC_KEY || '', ai: makeAi() }).listen(port, () => console.log(`sync service on :${port}`));
+  makeServer(store, { key: process.env.SYNC_KEY || '', ai: pickAi() }).listen(port, () => console.log(`sync service on :${port}`));
   // A backup copy at start and every 6 hours; the newest 14 are kept.
   const backup = () => { try { console.log('backup', store.backup(`${dataDir}/backups`)); } catch (e) { console.error('backup failed', e); } };
   backup();

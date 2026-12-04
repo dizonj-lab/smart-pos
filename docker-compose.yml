@@ -18,11 +18,33 @@ services:
     container_name: smart-pos-sync
     environment:
       SYNC_KEY: ${SYNC_KEY:-}  # optional; when set, tablets need the same key in Settings
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}  # optional; turns on the AI helper (Ask page) for supervisors
-      AI_MODEL: ${AI_MODEL:-}  # optional; defaults to claude-opus-5-5
+      # AI helper (Ask page). Default: local models on this computer through Ollama (no internet, nothing leaves Buddy's).
+      AI_PROVIDER: ${AI_PROVIDER:-local}  # local | anthropic | off
+      OLLAMA_URL: http://ollama:11434
+      LOCAL_SLM: ${LOCAL_SLM:-qwen2.5:1.5b}  # small model: quick lookups, answers in seconds
+      LOCAL_LLM: ${LOCAL_LLM:-qwen2.5:7b}    # larger model: cook plans, comparisons, "why" questions
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}  # only for AI_PROVIDER=anthropic
+      AI_MODEL: ${AI_MODEL:-}  # only for AI_PROVIDER=anthropic; defaults to claude-opus-5-5
     volumes:
       - ./data/sync:/data  # the database and its backups live here on Buddy's
     restart: unless-stopped
+
+  # Local AI models (Ollama). Only the sync service talks to it; no port is opened to the Wi-Fi.
+  # Download the models once with: sh scripts/ai-setup.sh
+  # With an NVIDIA graphics card, uncomment the deploy block for much faster answers.
+  ollama:
+    image: ollama/ollama:0.5.7
+    container_name: smart-pos-ai
+    volumes:
+      - ./data/ollama:/root/.ollama  # downloaded models are kept here
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+      OLLAMA_MAX_LOADED_MODELS: 2
+    restart: unless-stopped
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
 
   # HTTPS for the tablets (camera and offline mode need it). Set SMART_POS_HOST in .env to this
   # computer's Wi-Fi address, e.g. SMART_POS_HOST=192.168.1.93. See "HTTPS" in the README.

@@ -37,9 +37,9 @@ export default function Ask({ embedded = false }: { embedded?: boolean }) {
         </div>
         <div className="row" style={{ gap: 8 }}>
           <input className="fld grow" aria-label="Your question" placeholder={ready === false ? 'Typed questions need the AI helper on Buddy\'s' : 'Ask anything about sales, dishes or hours'} value={q} disabled={ready === false} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') ask(); }} />
-          <button className="btn primary" disabled={!q.trim() || busy || ready === false} onClick={ask}>{busy ? 'Thinking…' : 'Ask'}</button>
+          <button className="btn primary" disabled={!q.trim() || busy || ready === false} onClick={ask}>{busy ? 'Thinking… (big questions can take a minute)' : 'Ask'}</button>
         </div>
-        {ready === false && <p className="muted small" style={{ margin: 0 }}>The four buttons work on this tablet, even offline. To ask anything else, add <code>ANTHROPIC_API_KEY</code> to the .env file on Buddy's and run the update. Questions then go to Claude with a summary of the last 28 nights of sales (no names, PINs or ID photos).</p>}
+        {ready === false && <p className="muted small" style={{ margin: 0 }}>The four buttons work on this tablet, even offline. To ask anything else, run <code>sh scripts/ai-setup.sh</code> on Buddy's once: it downloads a small and a larger AI model that run on Buddy's itself, so questions and sales data never leave the building and it works without internet.</p>}
       </section>
       <section className="scroll" style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }} aria-live="polite">
         {turns.map((t, i) => (
