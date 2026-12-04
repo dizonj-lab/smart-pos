@@ -16,3 +16,19 @@ describe('versioning', () => {
     expect(isNewer(b('anything'), { version: 'dev', build: 'dev', builtAt: '', sha: '' })).toBe(false);
   });
 });
+
+describe('stuck updates', () => {
+  it('remembers a tried update so the lock screen does not reload in a loop', async () => {
+    const store = new Map<string, string>();
+    (globalThis as any).sessionStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+    let went = '';
+    (globalThis as any).location = { href: 'http://192.168.1.93:8092/#attendance', replace: (u: string) => { went = u; } };
+    const { applyUpdate, updateDidNotTake } = await import('./version');
+    const r = b('0.2.0+20261203T1047.330085a');
+    expect(updateDidNotTake(r)).toBe(false);
+    await applyUpdate({ ...r, sha: '330085a' });
+    expect(went).toBe('http://192.168.1.93:8092/?u=330085a#attendance');
+    expect(updateDidNotTake(r)).toBe(true);
+    expect(updateDidNotTake(b('another'))).toBe(false);
+  });
+});

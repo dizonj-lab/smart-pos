@@ -421,8 +421,9 @@ function AboutVersion() {
       {state === 'newer' && remote && <div className="row" style={{ justifyContent: 'space-between' }}><span>Available on the server</span><strong>{describeBuild(remote)}</strong></div>}
       <div className="row">
         <button className="btn grow" onClick={check} disabled={state === 'checking'}>{state === 'checking' ? 'Checking…' : 'Check for update'}</button>
-        {state === 'newer' && <button className="btn primary grow" onClick={applyUpdate}>Update now</button>}
+        {state === 'newer' && <button className="btn primary grow" onClick={() => applyUpdate(remote)}>Update now</button>}
       </div>
+      <button className="btn ghost" onClick={() => applyUpdate()} title="Clears the offline copy of the app on this tablet and loads it again from the server. Orders, staff and settings stay.">Reload the app fresh (if it looks out of date)</button>
       <a className="btn" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }} href="./#preview" target="_blank" rel="noreferrer">Preview on tablets and phones</a>
       {state === 'latest' && <span className="chip ok" style={{ alignSelf: 'flex-start' }}>This tablet has the latest version</span>}
       {state === 'offline' && <span className="chip warn" style={{ alignSelf: 'flex-start' }}>Could not reach the server. Try again on the Wi-Fi.</span>}
