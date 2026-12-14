@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { db, recordSale, StockError, type PayMethod, type Payment as Part, type Sale } from '../db';
+import { db, recordSale, saleNo, StockError, type PayMethod, type Payment as Part, type Sale } from '../db';
 import { computeTotals, peso, type DiscountKind, type Line } from '../money';
 import { toCentavos, useSettings, useToast } from '../ui';
 import { addBill, BILLS } from '../cash';
@@ -215,7 +215,7 @@ function Receipt({ sale, onNext }: { sale: Sale; onNext: () => void }) {
     <div className="overlay" role="dialog" aria-modal="true" aria-label="Sale complete">
       <div className="glass" style={{ width: 420, padding: 24, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', textAlign: 'center' }}>
         <div style={{ width: 72, height: 72, borderRadius: '50%', background: 'rgba(21,128,61,.26)', color: 'var(--ok)', display: 'grid', placeItems: 'center', fontSize: 34 }}>✓</div>
-        <h2 style={{ fontSize: 26 }}>Sale #{sale.no} saved</h2>
+        <h2 style={{ fontSize: 26 }}>Sale #{saleNo(sale)} saved</h2>
         {changeGiven !== undefined && <div style={{ fontSize: 20 }}>Change <strong>{peso(changeGiven)}</strong></div>}
         <div className="row" style={{ width: '100%' }}>
           <button className="btn grow" onClick={() => window.print()}>Print receipt</button>

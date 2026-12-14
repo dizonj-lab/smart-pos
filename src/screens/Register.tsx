@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { Tab } from '../App';
-import { currentShift, getMenu, today } from '../db';
+import { currentShift, getMenu, saleNo, today } from '../db';
 import { computeTotals, peso, portions, type Line } from '../money';
 import type { Item, WebOrder } from '../db';
 import { activeOrders, chime, linkSale } from '../weborders';
@@ -258,7 +258,7 @@ export default function Register({ go }: { go: (t: Tab) => void }) {
       </aside>
 
       {paying && <Payment lines={cart} mode={mode} prefer={webOrder?.pay === 'gcash' ? 'gcash_qr' : 'cash'} onClose={() => setPaying(false)}
-        onSaved={(sale) => { if (webOrder) linkSale(webOrder, sale.no, user?.name).catch((e) => toast({ text: (e as Error).message, bad: true })); }}
+        onSaved={(sale) => { if (webOrder) linkSale(webOrder, saleNo(sale), user?.name).catch((e) => toast({ text: (e as Error).message, bad: true })); }}
         onDone={() => { setPaying(false); setCart([]); setWebOrder(null); }} />}
       {showOrders && <WebOrders orders={orders} onClose={() => setShowOrders(false)} onRingUp={ringUp} />}
     </div>

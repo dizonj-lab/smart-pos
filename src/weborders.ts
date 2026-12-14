@@ -55,7 +55,7 @@ export async function ordersTick(d: PosDb = defaultDb, fetchImpl: typeof fetch =
 }
 
 /** Moves an order along on the server, then in the local copy. */
-export async function updateOrder(id: number, patch: { status: WebOrder['status']; reason?: string; saleNo?: number; by?: string }, d: PosDb = defaultDb, fetchImpl: typeof fetch = (...a) => fetch(...a)) {
+export async function updateOrder(id: number, patch: { status: WebOrder['status']; reason?: string; saleNo?: number | string; by?: string }, d: PosDb = defaultDb, fetchImpl: typeof fetch = (...a) => fetch(...a)) {
   const cfg = await getSyncConfig(d);
   const r = await fetchImpl(`${cfg.url.replace(/\/$/, '')}/orders/update`, {
     method: 'POST', headers: { 'content-type': 'application/json', ...(cfg.key ? { authorization: `Bearer ${cfg.key}` } : {}) },
@@ -85,6 +85,6 @@ export function chime() {
 }
 
 /** After the cashier rings up a web order: records the sale number, and accepts the order if it was still new. */
-export async function linkSale(o: WebOrder, saleNo: number, by?: string, d: PosDb = defaultDb, fetchImpl?: typeof fetch) {
+export async function linkSale(o: WebOrder, saleNo: number | string, by?: string, d: PosDb = defaultDb, fetchImpl?: typeof fetch) {
   return updateOrder(o.id, { status: o.status === 'new' ? 'accepted' : o.status, saleNo, by }, d, fetchImpl);
 }

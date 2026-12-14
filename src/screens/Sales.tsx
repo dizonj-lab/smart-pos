@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, today, voidSale, type Sale } from '../db';
+import { db, saleNo, today, voidSale, type Sale } from '../db';
 import { peso } from '../money';
 import { useSettings, useToast, useUser } from '../ui';
 import { can, supervisorByPin } from '../auth';
@@ -42,7 +42,7 @@ export default function Sales() {
         approvedBy = sup.name;
       }
       await voidSale(voiding.id!, reason, approvedBy);
-      toast({ text: `Sale #${voiding.no} voided. Stock was put back.` });
+      toast({ text: `Sale #${saleNo(voiding)} voided. Stock was put back.` });
       setVoiding(null); setReason(''); setSupPin('');
     } catch (e) {
       toast({ text: (e as Error).message, bad: true });
@@ -74,7 +74,7 @@ export default function Sales() {
                 const v = s.status === 'void';
                 return (
                   <tr key={s.id} style={{ opacity: v ? 0.55 : 1 }}>
-                    <td>{s.no}</td>
+                    <td>{saleNo(s)}</td>
                     <td className="muted">{new Date(s.at).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}{s.by && <div className="small">{s.by}</div>}</td>
                     <td style={{ textDecoration: v ? 'line-through' : undefined }}>{s.lines.map((l) => `${l.qty} ${l.name}`).join(', ')}</td>
                     <td>
@@ -102,9 +102,9 @@ export default function Sales() {
       {disc.length > 0 && <p className="muted small" style={{ margin: 0 }}>{disc.length} Senior/PWD sale(s) tonight, each with an ID photo kept on this tablet.</p>}
 
       {voiding && (
-        <div className="overlay" role="dialog" aria-modal="true" aria-label={`Void sale ${voiding.no}`}>
+        <div className="overlay" role="dialog" aria-modal="true" aria-label={`Void sale ${saleNo(voiding)}`}>
           <div className="glass" style={{ width: 460, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <h2 style={{ fontSize: 22 }}>Void sale #{voiding.no}?</h2>
+            <h2 style={{ fontSize: 22 }}>Void sale #{saleNo(voiding)}?</h2>
             <p className="muted" style={{ margin: 0 }}>
               {peso(voiding.totals.due)} comes off tonight's sales and the stock goes back.
               {voiding.payments.some((p) => p.method === 'cash') ? ' Give back the cash from the drawer.' : ''}

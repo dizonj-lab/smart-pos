@@ -1,4 +1,4 @@
-import { JOBS, saveTerminal, terminal, widePhoto } from '../terminal';
+import { JOBS, saveTerminal, terminal, tillOf, widePhoto } from '../terminal';
 import { useTerminal } from './Lock';
 import { Backdrop } from './Backdrop';
 import { useState } from 'react';
@@ -10,6 +10,7 @@ import { allRoles, createUser, DEFAULT_ROLE_NAMES, NEW_GROUP_TABS, permsFor, ROL
 import { squarePhoto } from '../photo';
 import type { Tab } from '../App';
 import MigrationPanel from './Migration';
+import { backupSummary, lastBackupAt, readBackup, restoreBackup, saveBackupFile, type BackupFile } from '../backup';
 import { PH_HOLIDAYS, type Holiday } from '../holidays';
 import type { Role } from '../db';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -94,6 +95,7 @@ export default function SettingsScreen() {
           <DemoPanel />
         </section>
         <SyncPanel />
+        <BackupFilePanel />
         <ThisTabletPanel />
         <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ fontSize: 20 }}>Look</h2>
@@ -160,6 +162,10 @@ function ThisTabletPanel() {
       </div>
       {t.job === 'commissary' && !allowedHere && <p className="small" style={{ margin: 0, color: 'var(--warn)' }}>Time in is locked to other tablets. Allow this one in Staff › Rules and holidays, Attendance rules.</p>}
       <label className="f">Name on the sign-in screen<input className="fld" placeholder={t.job === 'register' ? 'e.g. Counter 1' : t.job === 'commissary' ? 'e.g. Commissary' : 'e.g. Office'} defaultValue={t.name} onBlur={(e) => saveTerminal({ ...terminal(), name: e.target.value.trim() })} /></label>
+      {t.job !== 'commissary' && <label className="f">Receipt letter (only if the outlet has two or more counter tablets)
+        <input className="fld" style={{ maxWidth: 120, textTransform: 'uppercase' }} maxLength={2} placeholder="e.g. A" defaultValue={t.till ?? ''}
+          onBlur={(e) => { const v = tillOf({ ...terminal(), till: e.target.value }); saveTerminal({ ...terminal(), till: v }); if (v) toast({ text: `Sales on this tablet are numbered ${v}-1, ${v}-2…` }); }} />
+        <span className="muted small">Give each counter its own letter (A, B). Then two counters never print the same sale number.</span></label>}
       <div className="f"><span>Sign-in background</span>
         <div className="row" style={{ gap: 10, alignItems: 'center' }}>
           {t.photo && <div style={{ width: 128, height: 80, borderRadius: 12, overflow: 'hidden', position: 'relative', flex: 'none', border: '1px solid var(--line)' }}><Backdrop photo={t.photo} /></div>}
@@ -172,6 +178,55 @@ function ThisTabletPanel() {
         </div>
         <span className="muted small">Optional. Without a photo the sign-in uses the app's usual background.</span>
       </div>
+    </section>
+  );
+}
+
+/** A backup file to keep off Buddy's (Drive, email, USB), and restoring one onto this tablet. */
+function BackupFilePanel() {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [last, setLast] = useState(lastBackupAt());
+  const [pending, setPending] = useState<BackupFile | null>(null);
+  const old = !last || Date.now() - last > 26 * 3600_000;
+  const when = (t: number) => new Date(t).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' });
+  const save = async () => {
+    setBusy(true);
+    try { const how = await saveBackupFile(); setLast(lastBackupAt()); toast({ text: how === 'shared' ? 'Backup sent' : 'Backup saved to Downloads' }); }
+    catch (e) { toast({ text: (e as Error).message, bad: true }); }
+    setBusy(false);
+  };
+  const pick = async (f: File | undefined) => {
+    if (!f) return;
+    try { setPending(readBackup(await f.text())); } catch (e) { toast({ text: (e as Error).message, bad: true }); }
+  };
+  const restore = async () => {
+    if (!pending) return;
+    setBusy(true);
+    try { await restoreBackup(pending); toast({ text: 'Backup restored on this tablet' }); setPending(null); }
+    catch (e) { toast({ text: (e as Error).message, bad: true }); }
+    setBusy(false);
+  };
+  const sum = pending && backupSummary(pending);
+  return (
+    <section className="glass" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <h2 style={{ fontSize: 20 }}>Backup file</h2>
+      <p className="muted small" style={{ margin: 0 }}>Once a day, after the PM shift closes, save a backup and keep it in Google Drive or email it to yourself. Buddy's keeps its own copies, but this one is safe even if Buddy's breaks.</p>
+      <span className="small" style={{ color: old ? 'var(--warn)' : 'var(--ok)' }}>{last ? `Last backup from this tablet: ${when(last)}` : 'No backup saved from this tablet yet'}</span>
+      <button className="btn primary" style={{ height: 52 }} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save backup now'}</button>
+      {!pending ? (
+        <label className="btn ghost" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>Restore from a backup file…
+          <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; pick(f); }} />
+        </label>
+      ) : (
+        <div className="card" style={{ minHeight: 0, padding: 12, gap: 8, borderColor: 'var(--warn)' }}>
+          <strong>Replace everything on this tablet?</strong>
+          <span className="small">Backup of {sum!.outlet || 'this outlet'} from {when(sum!.at)}: {sum!.sales.toLocaleString()} sales, {sum!.items} items, {sum!.staff} staff.</span>
+          <span className="muted small">Use this only on a new or broken tablet. What is on this tablet now is deleted.</span>
+          <div className="row"><button className="btn grow" disabled={busy} onClick={() => setPending(null)}>Cancel</button>
+            <button className="btn grow" disabled={busy} style={{ background: 'rgba(220,60,60,.35)' }} onClick={restore}>{busy ? 'Restoring…' : 'Replace and restore'}</button></div>
+        </div>
+      )}
     </section>
   );
 }

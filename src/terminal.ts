@@ -7,7 +7,14 @@
  * - all: everything (the default, and what a supervisor's own tablet uses).
  */
 export type Job = 'all' | 'commissary' | 'register';
-export interface Terminal { job: Job; name: string; photo?: string }
+export interface Terminal {
+  job: Job; name: string; photo?: string;
+  /** Receipt letter for a counter tablet (A, B…). Each counter numbers its own sales (A-12, B-12), so two
+   *  counters selling at the same moment never print the same number. Blank on a single-counter outlet. */
+  till?: string;
+}
+/** The tablet's receipt letter, cleaned: one or two capital letters or digits, or '' for none. */
+export const tillOf = (t: Terminal = cur) => (t.till ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 2);
 const KEY = 'smartpos.terminal';
 export const JOBS: [Job, string, string][] = [
   ['all', 'Everything', 'Sign in for any page. For a supervisor or a single-tablet outlet.'],

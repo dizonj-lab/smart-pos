@@ -5,6 +5,7 @@ import type { Tab } from './App';
 import type { Perm } from './auth';
 import { businessHours, DEFAULT_SHIFTS, type ShiftTemplate } from './shifts';
 import { businessDayOf, portions, type DiscountKind, type Line, type Totals, type VatMode } from './money';
+import { tillOf } from './terminal';
 
 /** Fields every synced record carries. uid is the same on every tablet; updatedAt decides which edit wins. */
 export interface Synced { uid?: string; updatedAt?: number }
@@ -52,6 +53,7 @@ export interface Payment {
 export interface Sale extends Synced {
   id?: number;
   no: number;
+  till?: string; // the counter tablet's receipt letter (A, B…); numbers count up per letter
   at: number;
   day: string;
   mode: 'Dine-in' | 'Take-out';
@@ -99,7 +101,7 @@ export interface WebOrder {
   id: number; code: string; status: 'new' | 'accepted' | 'ready' | 'done' | 'rejected';
   name: string; phone?: string; pay: 'gcash' | 'pickup'; note?: string;
   lines: { uid: string; name: string; price: number; qty: number; half?: boolean }[];
-  total: number; createdAt: number; updatedAt: number; reason?: string; saleNo?: number; readyAt?: number; by?: string;
+  total: number; createdAt: number; updatedAt: number; reason?: string; saleNo?: number | string; readyAt?: number; by?: string;
 }
 
 /** The drawer opened without a sale, e.g. to give change for a big bill. */
@@ -415,7 +417,17 @@ export class StockError extends Error {
 }
 
 /** Saves a sale and takes the stock out in one step. Refuses if any tracked item would go below zero. */
-export async function recordSale(sale: Omit<Sale, 'id' | 'no' | 'at' | 'day' | 'status' | 'shiftId'>): Promise<Sale> {
+/** The sale number as people see it: "A-1042" on a lettered counter, "1042" otherwise. */
+export const saleNo = (s: { no: number; till?: string }) => (s.till ? s.till + '-' : '') + s.no;
+
+/** Next number for this counter letter: one after its own last sale. A new letter starts after the highest number so far. */
+export async function nextSaleNo(till: string | undefined, d: PosDb = db): Promise<number> {
+  const mine = await d.sales.orderBy('no').reverse().filter((s) => (s.till ?? '') === (till ?? '')).first();
+  if (mine) return mine.no + 1;
+  return ((await d.sales.orderBy('no').last())?.no ?? 0) + 1;
+}
+
+export async function recordSale(sale: Omit<Sale, 'id' | 'no' | 'at' | 'day' | 'status' | 'shiftId'>, till: string = tillOf()): Promise<Sale> {
   const paid = sale.payments.reduce((a, p) => a + p.amount, 0);
   if (paid !== sale.totals.due) throw new Error(`Payments (${paid}) do not match the amount due (${sale.totals.due})`);
   const day = await today();
@@ -431,13 +443,13 @@ export async function recordSale(sale: Omit<Sale, 'id' | 'no' | 'at' | 'day' | '
       if (have - qty < 0) shortages.push({ name: item.name, have, want: qty });
     }
     if (shortages.length) throw new StockError(shortages);
-    const last = await db.sales.orderBy('no').last();
+    const no = await nextSaleNo(till || undefined);
     const shift = await openShiftIn();
-    const full: Sale = { ...sale, status: 'ok', shiftId: shift?.id, no: (last?.no ?? 0) + 1, at: Date.now(), day };
+    const full: Sale = { ...sale, status: 'ok', shiftId: shift?.id, no, ...(till ? { till } : {}), at: Date.now(), day };
     full.id = await db.sales.add(full);
     for (const [itemId, qty] of want) {
       const item = await db.items.get(itemId);
-      if (item?.trackStock) await db.moves.add({ itemId, type: 'sale', qty: -qty, at: full.at, day, note: 'Sale #' + full.no });
+      if (item?.trackStock) await db.moves.add({ itemId, type: 'sale', qty: -qty, at: full.at, day, note: 'Sale #' + saleNo(full) });
     }
     return full;
   });
@@ -504,11 +516,11 @@ export async function voidSale(id: number, reason: string, approvedBy?: string) 
   await db.transaction('rw', db.items, db.moves, db.sales, async () => {
     const s = await db.sales.get(id);
     if (!s) throw new Error('Sale not found');
-    if (s.status === 'void') throw new Error(`Sale #${s.no} is already void`);
+    if (s.status === 'void') throw new Error(`Sale #${saleNo(s)} is already void`);
     await db.sales.update(id, { status: 'void', voidReason: reason.trim(), voidAt: Date.now(), voidBy: approvedBy ?? actor?.name, voidAskedBy: actor?.name });
     for (const l of s.lines) {
       const item = await db.items.get(l.itemId);
-      if (item?.trackStock) await db.moves.add({ itemId: l.itemId, type: 'void', qty: portions(l), at: Date.now(), day, note: `Void #${s.no}: ${reason.trim()}` });
+      if (item?.trackStock) await db.moves.add({ itemId: l.itemId, type: 'void', qty: portions(l), at: Date.now(), day, note: `Void #${saleNo(s)}: ${reason.trim()}` });
     }
   });
 }

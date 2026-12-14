@@ -1,4 +1,4 @@
-import type { PayMethod, Sale, Settings } from './db';
+import { saleNo, type PayMethod, type Sale, type Settings } from './db';
 
 /** What prints on the receipt. Set in Settings › Receipt; synced to every tablet of the outlet. */
 export interface ReceiptConfig {
@@ -41,7 +41,7 @@ export function ReceiptBody({ sale, settings, printable, shiftName }: { sale: Sa
         {r.tinPhone && <><br />{r.tinPhone}</>}
       </div>
       <hr />
-      <div className="r"><span>Sale #{sale.no}</span><span>{new Date(sale.at).toLocaleString('en-PH', { dateStyle: 'short', timeStyle: 'short' })}</span></div>
+      <div className="r"><span>Sale #{saleNo(sale)}</span><span>{new Date(sale.at).toLocaleString('en-PH', { dateStyle: 'short', timeStyle: 'short' })}</span></div>
       {r.showOrderType && <div>{sale.mode}</div>}
       {r.showCashier && sale.by && <div><strong>Cashier: {sale.by}</strong></div>}
       {r.showShift && shiftName && <div>{shiftName}</div>}
