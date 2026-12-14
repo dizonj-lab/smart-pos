@@ -4,7 +4,9 @@ import { db, recordSale, saleNo, StockError, type PayMethod, type Payment as Par
 import { computeTotals, peso, type DiscountKind, type Line } from '../money';
 import { toCentavos, useSettings, useToast } from '../ui';
 import { addBill, BILLS } from '../cash';
-import { ReceiptBody, receiptOf } from '../receipt';
+import { ReceiptBody } from '../receipt';
+import { afterSale, printAgain } from '../escpos';
+import { terminal } from '../terminal';
 import { useLiveQuery } from 'dexie-react-hooks';
 
 const METHODS: { id: PayMethod; label: string; sub: string }[] = [
@@ -209,8 +211,16 @@ function Receipt({ sale, onNext }: { sale: Sale; onNext: () => void }) {
   const cashPart = sale.payments.find((p) => p.method === 'cash');
   const changeGiven = cashPart?.tendered !== undefined ? cashPart.tendered - cashPart.amount : undefined;
   const shift = useLiveQuery(() => (sale.shiftId !== undefined ? db.shifts.get(sale.shiftId) : undefined), [sale.shiftId]);
-  // Print by itself after every sale when that is switched on in Settings › Receipt.
-  useEffect(() => { if (receiptOf(settings).autoPrint) { const t = setTimeout(() => window.print(), 300); return () => clearTimeout(t); } }, []);
+  // Print by itself after every sale when that is switched on in Settings › Receipt, and open the drawer for cash.
+  // Waits for the shift name so it can go on the receipt.
+  useEffect(() => {
+    let stop = false;
+    const t = setTimeout(async () => {
+      const sh = sale.shiftId !== undefined ? await db.shifts.get(sale.shiftId).catch(() => undefined) : undefined;
+      if (!stop) afterSale(sale, settings, terminal(), sh?.shiftName);
+    }, 300);
+    return () => { stop = true; clearTimeout(t); };
+  }, []);
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label="Sale complete">
       <div className="glass" style={{ width: 420, padding: 24, display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', textAlign: 'center' }}>
@@ -218,7 +228,7 @@ function Receipt({ sale, onNext }: { sale: Sale; onNext: () => void }) {
         <h2 style={{ fontSize: 26 }}>Sale #{saleNo(sale)} saved</h2>
         {changeGiven !== undefined && <div style={{ fontSize: 20 }}>Change <strong>{peso(changeGiven)}</strong></div>}
         <div className="row" style={{ width: '100%' }}>
-          <button className="btn grow" onClick={() => window.print()}>Print receipt</button>
+          <button className="btn grow" onClick={() => printAgain(sale, settings, terminal(), shift?.shiftName)}>Print receipt</button>
           <button className="btn primary grow" onClick={onNext}>New order</button>
         </div>
       </div>

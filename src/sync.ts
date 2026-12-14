@@ -121,6 +121,18 @@ export async function collectChanges(d: PosDb = defaultDb) {
 }
 
 let running: Promise<SyncStatus> | null = null;
+const PUSH_BATCH = 100;
+
+/** How many sales on this tablet have not reached the server yet. */
+export async function unsentSales(d: PosDb = defaultDb): Promise<number> {
+  const since = await getMeta<Record<string, number>>(d, 'sync.pushedAt', {});
+  return d.sales.where('updatedAt').above(since.sales ?? 0).count();
+}
+
+/** Asks the browser not to clear this tablet's data when storage runs low (Android may otherwise). */
+export async function keepDataSafe(): Promise<boolean> {
+  try { return (await navigator.storage?.persisted?.()) || (await navigator.storage?.persist?.()) || false; } catch { return false; }
+}
 
 /** One push and pull. Safe to call often: overlapping calls share the same run. */
 export function syncNow(d: PosDb = defaultDb, fetchImpl: typeof fetch = (...a) => fetch(...a)): Promise<SyncStatus> {
@@ -128,8 +140,13 @@ export function syncNow(d: PosDb = defaultDb, fetchImpl: typeof fetch = (...a) =
     const cfg = await getSyncConfig(d);
     const base = cfg.url.replace(/\/$/, '');
     const headers: Record<string, string> = { 'content-type': 'application/json', ...(cfg.key ? { authorization: `Bearer ${cfg.key}` } : {}) };
+    // Weak Wi-Fi: give up on a call after 30 s rather than hang, so the next round can try again.
     const call = async (path: string, init?: RequestInit) => {
-      const res = await fetchImpl(base + path, { ...init, headers });
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+      const timer = ctl && setTimeout(() => ctl.abort(), 30_000);
+      const res = await fetchImpl(base + path, { ...init, headers, signal: ctl?.signal })
+        .catch((e) => { throw new Error((e as Error).name === 'AbortError' ? 'The Wi-Fi is too slow right now' : 'No connection to the server'); })
+        .finally(() => timer && clearTimeout(timer));
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.error || `Server answered ${res.status}`);
       return body;
@@ -137,9 +154,15 @@ export function syncNow(d: PosDb = defaultDb, fetchImpl: typeof fetch = (...a) =
     let status: SyncStatus = { at: Date.now(), ok: false, pushed: 0, pulled: 0 };
     try {
       const { changes, marks } = await collectChanges(d);
-      for (let i = 0; i < changes.length; i += 200) {
-        const r = await call('/push', { method: 'POST', body: JSON.stringify({ outlet: cfg.outlet, device: DEVICE, changes: changes.slice(i, i + 200) }) });
+      // Small pieces, and each piece that arrives is remembered, so after days offline on weak Wi-Fi
+      // the tablet catches up bit by bit instead of starting over every time the connection drops.
+      const done: Record<string, number> = await getMeta(d, 'sync.pushedAt', {});
+      for (let i = 0; i < changes.length; i += PUSH_BATCH) {
+        const part = changes.slice(i, i + PUSH_BATCH);
+        const r = await call('/push', { method: 'POST', body: JSON.stringify({ outlet: cfg.outlet, device: DEVICE, changes: part }) });
         status.pushed += r.stored;
+        for (const c of part) done[c.table] = Math.max(done[c.table] ?? 0, c.updatedAt);
+        await setMeta(d, 'sync.pushedAt', done);
       }
       await setMeta(d, 'sync.pushedAt', marks);
       let cursor = await getMeta(d, `sync.cursor.${cfg.outlet}`, 0);
