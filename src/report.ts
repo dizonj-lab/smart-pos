@@ -3,7 +3,7 @@
  * refreshed or cooked during the night) and inventory. Built from the business day's data on
  * this tablet, which with sync on includes the other tablets of the outlet.
  */
-import { addDays, db, DEVICE, getSettings, type Item, type PayMethod } from './db';
+import { addDays, db, DEVICE, getSettings, saleNo, type Item, type PayMethod } from './db';
 import { peso } from './money';
 
 export interface InventoryRow { name: string; category: string; unit: string; opening: number; added: number; sold: number; waste: number; adjusted: number; closing: number }
@@ -32,7 +32,7 @@ export interface DailyReport {
     discounts: { senior: number; pwd: number; amount: number };
     byMethod: Record<PayMethod, number>;
     voids: { count: number; amount: number };
-    stubs: { color: string; serial: string; amount: number; saleNo: number }[];
+    stubs: { color: string; serial: string; amount: number; saleNo: string }[];
     byHour: { hour: number; count: number; amount: number }[];
     top: { name: string; qty: number; amount: number }[];
   };
@@ -60,7 +60,7 @@ export async function buildReport(day: string): Promise<DailyReport> {
   for (const x of ok) {
     for (const p of x.payments) {
       byMethod[p.method] += p.amount;
-      if (p.stub) stubs.push({ color: p.stub.color, serial: p.stub.serial, amount: p.amount, saleNo: x.no });
+      if (p.stub) stubs.push({ color: p.stub.color, serial: p.stub.serial, amount: p.amount, saleNo: saleNo(x) });
     }
     const h = new Date(x.at).getHours();
     const cur = hours.get(h) ?? { count: 0, amount: 0 };

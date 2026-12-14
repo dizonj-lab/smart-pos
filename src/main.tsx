@@ -24,7 +24,7 @@ document.addEventListener('pointerdown', (e) => {
   el.classList.remove('tapped'); void el.offsetWidth; el.classList.add('tapped');
   setTimeout(() => el.classList.remove('tapped'), 400);
 }, { passive: true });
-import { startAutoSync } from './sync';
+import { keepDataSafe, startAutoSync } from './sync';
 import { APP } from './version';
 
 // #preview shows the app inside tablet and phone frames (the frames themselves load the plain app).
@@ -44,4 +44,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD && !shop) {
   navigator.serviceWorker.register('./sw.js?v=' + encodeURIComponent(APP.build)).catch(() => undefined);
 }
 
-if (!shop) startAutoSync();
+if (!shop) {
+  startAutoSync();
+  keepDataSafe(); // days of offline sales live only on this tablet until they are sent
+}

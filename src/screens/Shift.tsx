@@ -5,6 +5,8 @@ import { closeShift, countAll, currentShift, db, logNoSale, openShift, summarize
 import { peso } from '../money';
 import { toCentavos, useItems, useSettings, useStock, useToast, useUser } from '../ui';
 import { PinPad } from './Lock';
+import { terminal } from '../terminal';
+import { kickBytes, sendToRawBT } from '../escpos';
 import { LeftoverLog } from './Deliveries';
 import { DEFAULT_SHIFTS, describeShift, suggestShift } from '../shifts';
 
@@ -326,7 +328,14 @@ function NoSaleButton({ count }: { count: number }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
   const save = async () => {
-    try { await logNoSale(reason); toast({ text: 'Logged. You can open the drawer now.' }); setOpen(false); setReason(''); }
+    try {
+      await logNoSale(reason);
+      const t = terminal();
+      // With the Bluetooth printer the drawer opens by itself, only after the opening is logged.
+      if (t.printer === 'rawbt' && t.drawer !== false) { sendToRawBT(kickBytes()); toast({ text: 'Logged. The drawer is opening.' }); }
+      else toast({ text: 'Logged. You can open the drawer now.' });
+      setOpen(false); setReason('');
+    }
     catch (e) { toast({ text: (e as Error).message, bad: true }); }
   };
   return (

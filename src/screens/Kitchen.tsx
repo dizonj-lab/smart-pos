@@ -174,7 +174,7 @@ function Tickets({ k, now }: { k: KitchenView; now: number }) {
           return (
             <article key={t.id} className="glass" style={{ padding: 0, overflow: 'hidden', alignSelf: 'start' }}>
               <button onClick={() => toggle(t.id!)} aria-expanded={!shut} style={{ width: '100%', textAlign: 'left', padding: '10px 14px', border: 0, color: 'inherit', background: age > 15 ? 'rgba(239,68,68,.45)' : age > 8 ? 'rgba(245,158,11,.4)' : 'rgba(91,127,224,.35)' }}>
-                <div className="row" style={{ justifyContent: 'space-between' }}><strong style={{ fontSize: 18 }}>#{String(t.no).padStart(4, '0')} · {t.mode}</strong><span>{dur(age)}</span></div>
+                <div className="row" style={{ justifyContent: 'space-between' }}><strong style={{ fontSize: 18 }}>#{(t.till ? t.till + '-' : '') + String(t.no).padStart(4, '0')} · {t.mode}</strong><span>{dur(age)}</span></div>
                 {shut && <div className="small" style={{ opacity: 0.85 }}>{items} item{items === 1 ? '' : 's'} · {t.lines.map((l) => l.name).join(', ')}</div>}
               </button>
               {!shut && (
@@ -182,7 +182,7 @@ function Tickets({ k, now }: { k: KitchenView; now: number }) {
                   {t.lines.map((l, i) => <div key={i} style={{ fontSize: 17 }}><strong>{l.qty} ×</strong> {l.name}</div>)}
                   <div className="row" style={{ justifyContent: 'space-between', marginTop: 4 }}>
                     <span className="muted small">{time(t.at)}{t.by ? ` · ${t.by}` : ''}</span>
-                    <button className="btn primary" style={{ height: 44 }} onClick={async () => { await markServed(t.id!); toast({ text: `#${String(t.no).padStart(4, '0')} done` }); }}>Done</button>
+                    <button className="btn primary" style={{ height: 44 }} onClick={async () => { await markServed(t.id!); toast({ text: `#${(t.till ? t.till + '-' : '') + String(t.no).padStart(4, '0')} done` }); }}>Done</button>
                   </div>
                 </div>
               )}

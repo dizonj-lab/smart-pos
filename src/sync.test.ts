@@ -5,7 +5,7 @@ import { openStore } from '../server/sync-store.mjs';
 // @ts-ignore plain JS service
 import { makeServer } from '../server/server.mjs';
 import { PosDb } from './db';
-import { setSyncConfig, syncNow } from './sync';
+import { setSyncConfig, syncNow, unsentSales } from './sync';
 
 let server: any, store: any, url = '';
 let n = 0;
@@ -98,6 +98,25 @@ describe('sync between two tablets', () => {
     expect(r.error).toMatch(/sync key/);
     await setSyncConfig({ key: 'secret' }, A);
     expect((await syncNow(A)).pushed).toBeGreaterThan(0);
+  });
+
+  it('after a week offline, keeps what got through when the Wi-Fi drops halfway, and counts what is waiting', async () => {
+    const it0 = await A.items.add(item('Rice'));
+    const sale = (no: number) => ({ no, at: no, day: '2026-12-16', mode: 'Dine-in', lines: [{ itemId: it0, name: 'Rice', price: 2000, qty: 1 }], totals: { due: 2000 } as any, discount: 'none', payments: [{ method: 'cash', amount: 2000 }], status: 'ok', updatedAt: Date.now() + no } as any);
+    await A.sales.bulkAdd(Array.from({ length: 350 }, (_, i) => sale(i + 1)));
+    expect(await unsentSales(A)).toBe(350);
+    let calls = 0;
+    const flaky: typeof fetch = (u, init) => (String(u).includes('/push') && ++calls === 3 ? Promise.reject(new TypeError('Failed to fetch')) : fetch(u, init));
+    const r = await syncNow(A, flaky);
+    expect(r.ok).toBe(false);
+    expect(r.error).toMatch(/No connection/);
+    const left = await unsentSales(A);
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(350); // the first pieces are kept as sent
+    expect((await syncNow(A)).ok).toBe(true);
+    expect(await unsentSales(A)).toBe(0);
+    await syncNow(B);
+    expect(await B.sales.count()).toBe(350);
   });
 });
 

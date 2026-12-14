@@ -30,7 +30,7 @@ describe('daily iQOR report', () => {
     expect(r.sales.gross).toBe(34000);
     expect(r.sales.byMethod).toMatchObject({ cash: 17000, gcash_qr: 8500, stub: 8500 });
     expect(r.sales.voids).toEqual({ count: 1, amount: 5000 });
-    expect(r.sales.stubs).toEqual([{ color: 'Yellow', serial: 'Y-0042', amount: 8500, saleNo: 3 }]);
+    expect(r.sales.stubs).toEqual([{ color: 'Yellow', serial: 'Y-0042', amount: 8500, saleNo: '3' }]);
     expect(r.refills).toHaveLength(1);
     expect(r.refills[0]).toMatchObject({ name: 'Pork Adobo', qty: 5 });
 

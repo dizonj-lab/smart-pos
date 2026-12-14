@@ -17,6 +17,7 @@ import Ask from './screens/Ask';
 import Report from './screens/Report';
 import Help from './screens/Help';
 import UpdateBanner from './UpdateBanner';
+import { getSyncStatus, unsentSales } from './sync';
 import { describeBuild } from './version';
 import { Toast, ToastContext, UserContext, useSettings, type ToastMsg } from './ui';
 
@@ -115,6 +116,7 @@ export default function App() {
           ))}</RailTabs>
           {/* Who is signed in, and Lock: never scrolls away, however many pages the role has. */}
           <div className="rail-me">
+            <SyncDot />
             <div className="small" title={user.name} style={{ fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.name.split(' ')[0]}</div>
             <div className="muted" style={{ fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ROLE_NAMES[user.role]}</div>
             <button className="nav" onClick={lock} aria-label={`${term.job === 'register' ? 'Switch cashier' : 'Lock'}. Signed in as ${user.name}`}>
@@ -189,5 +191,19 @@ function AskFloat() {
         </svg>
       </button>
     </>
+  );
+}
+
+/** Above the name: whether this tablet's sales have reached Buddy's. Offline is fine: sales stay on the tablet and go later. */
+function SyncDot() {
+  const waiting = useLiveQuery(() => unsentSales(), []) ?? 0;
+  const status = useLiveQuery(() => getSyncStatus(), []);
+  if (!status && !waiting) return null;
+  const ok = waiting === 0;
+  const tip = ok ? 'All sales have reached the server.' : `${waiting} sale(s) are saved on this tablet and go to the server when the Wi-Fi is back. Keep selling.`;
+  return (
+    <div title={tip} aria-label={tip} style={{ fontSize: 10, fontWeight: 700, color: ok ? 'var(--ok)' : 'var(--warn)', lineHeight: 1.2, marginBottom: 2 }}>
+      ● {ok ? 'All sent' : `${waiting} waiting`}
+    </div>
   );
 }
